@@ -1,0 +1,16 @@
+---
+# Installs Logstash on every host of the logstash group, after Elasticsearch, whose elasticsearch_users has to hold Logstash's user.
+#
+#   ansible-playbook -i inventories/lab-elastic/hosts.yml playbooks/logstash.yml
+#
+# Variables come from inventory, see inventories/lab-elastic. become is set
+# per task inside the role.
+- name: Install and configure Logstash
+  hosts: logstash
+  gather_facts: true
+
+  tasks:
+    # Imported so that --tags reaches the tasks inside it.
+    - name: "ALL | Ensure Logstash is installed and runs its checked pipelines"
+      ansible.builtin.import_role:
+        name: redhatguru.general.logstash

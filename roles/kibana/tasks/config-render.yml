@@ -1,0 +1,29 @@
+---
+# Renders kibana.yml in memory and checks it, without touching the host:
+# tasks/configure.yml writes it only if this passes, and the unit scenario
+# runs this on its own.
+
+- name: "ALL | Render the Kibana configuration for validation"
+  ansible.builtin.set_fact:
+    kibana_rendered_config_text: "{{ lookup('ansible.builtin.template', 'kibana.yml.j2') }}"
+
+- name: "ALL | Parse the rendered configuration"
+  ansible.builtin.set_fact:
+    kibana_rendered_config: "{{ kibana_rendered_config_text | from_yaml }}"
+
+- name: "ALL | Ensure the rendered configuration says what the variables ask for"
+  ansible.builtin.assert:
+    that:
+      - kibana_rendered_config is mapping
+      - kibana_rendered_config['server.ssl.enabled'] is true
+      - kibana_rendered_config['server.publicBaseUrl'] is match('^https://')
+      - kibana_rendered_config['elasticsearch.hosts'] == kibana_elasticsearch_urls
+      - kibana_rendered_config['elasticsearch.ssl.verificationMode'] == 'full'
+      - kibana_rendered_config['monitoring.ui.ccs.enabled'] == kibana_monitoring_ui_ccs_enabled | bool
+      - "'elasticsearch.username' not in kibana_rendered_config"
+      - "'elasticsearch.password' not in kibana_rendered_config"
+      - "'elasticsearch.serviceAccountToken' not in kibana_rendered_config"
+    fail_msg: >-
+      The configuration rendered for {{ inventory_hostname }} is not what the
+      variables describe, or would hold a credential in plain text.
+    quiet: true

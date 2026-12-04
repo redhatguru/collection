@@ -1,0 +1,73 @@
+---
+# Checks on the variables alone: nothing here touches a host.
+
+- name: "ALL | Ensure fleetserver_version names one exact release this role supports"
+  ansible.builtin.assert:
+    that:
+      - fleetserver_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+      - fleetserver_version_major | int >= 9
+    fail_msg: >-
+      fleetserver_version is '{{ fleetserver_version }}'. It has to be one exact
+      release of Elastic Agent 9 or later, such as '9.5.7'.
+    quiet: true
+
+- name: "ALL | Ensure Fleet Server knows where Elasticsearch and Kibana are"
+  ansible.builtin.assert:
+    that:
+      - fleetserver_elasticsearch_urls | length > 0
+      - fleetserver_elasticsearch_urls | reject('match', '^https://') | list | length == 0
+      - fleetserver_kibana_api_url is match('^https://')
+    fail_msg: >-
+      Fleet Server would use Elasticsearch at
+      {{ fleetserver_elasticsearch_urls | to_json }} and Kibana at
+      '{{ fleetserver_kibana_api_url }}'. Put them in the
+      {{ fleetserver_elasticsearch_group }} and {{ fleetserver_kibana_group }}
+      groups of the inventory, or set fleetserver_elasticsearch_hosts and
+      fleetserver_kibana_url to https:// URLs.
+    quiet: true
+
+- name: "ALL | Ensure the Fleet Server URLs agents are given are https"
+  ansible.builtin.assert:
+    that:
+      - fleetserver_host_urls | length > 0
+      - fleetserver_host_urls | reject('match', '^https://') | list | length == 0
+    fail_msg: "fleetserver_urls has to hold https:// URLs: {{ fleetserver_host_urls | to_json }}."
+    quiet: true
+
+- name: "ALL | Ensure the TLS certificate source is a known one"
+  ansible.builtin.assert:
+    that:
+      - fleetserver_tls_certificate_source in ['internal-ca', 'file']
+      - fleetserver_tls_certificate_source != 'internal-ca' or fleetserver_ca_host | length > 0
+      - >-
+        fleetserver_tls_certificate_source != 'file'
+        or (fleetserver_tls_certificate_file | length > 0
+            and fleetserver_tls_key_file | length > 0
+            and fleetserver_tls_ca_certificate_file | length > 0)
+    fail_msg: >-
+      fleetserver_tls_certificate_source is
+      '{{ fleetserver_tls_certificate_source }}'. 'internal-ca' needs a CA
+      host; 'file' needs fleetserver_tls_certificate_file,
+      fleetserver_tls_key_file and fleetserver_tls_ca_certificate_file, the
+      last of which every agent is told to trust.
+    quiet: true
+
+- name: "ALL | Ensure the admin password is a real one"
+  ansible.builtin.assert:
+    that:
+      - fleetserver_admin_password not in fleetserver_password_placeholders
+      - fleetserver_admin_password | length >= 12
+    fail_msg: >-
+      fleetserver_admin_password (or elastic_superuser_password) is a
+      placeholder or shorter than 12 characters. Set it from Ansible Vault.
+    quiet: true
+  no_log: "{{ fleetserver_no_log | bool }}"
+
+- name: "ALL | Ensure the ids of what the role creates in Fleet are valid"
+  ansible.builtin.assert:
+    that:
+      - fleetserver_policy_id is match('^[A-Za-z0-9_-]+$')
+      - fleetserver_fleet_server_host_id is match('^[A-Za-z0-9_-]+$')
+      - fleetserver_output_id is match('^[A-Za-z0-9_-]+$')
+    fail_msg: "fleetserver_policy_id, fleetserver_fleet_server_host_id and fleetserver_output_id are letters, digits, _ and - only."
+    quiet: true

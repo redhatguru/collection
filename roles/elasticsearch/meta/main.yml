@@ -1,0 +1,31 @@
+---
+galaxy_info:
+  role_name: elasticsearch
+  namespace: redhatguru
+  author: redhatguru
+  description: >-
+    Installs Elasticsearch from Elastic's own repository at a pinned release and
+    holds it there, and forms a standalone node or a cluster whose shape — every
+    node and its node roles — comes from the inventory. TLS on HTTP and transport
+    from an internal CA or your own certificates, native security with roles and
+    users from variables, a cluster check after every run, and a rolling upgrade
+    that takes one node at a time in Elastic's order.
+  license: GPL-2.0-or-later
+  min_ansible_version: "2.15"
+  platforms:
+    - name: EL
+      versions:
+        - "9"
+        - "10"
+    - name: Ubuntu
+      versions:
+        - noble
+        - resolute
+  galaxy_tags:
+    - elasticsearch
+    - elastic
+    - elk
+    - search
+    - logging
+
+dependencies: []

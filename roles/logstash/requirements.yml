@@ -1,0 +1,6 @@
+---
+collections:
+  # community.general — dnf_versionlock and ufw
+  # ansible.posix     — firewalld
+  - name: community.general
+  - name: ansible.posix

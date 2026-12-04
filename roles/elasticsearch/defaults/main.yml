@@ -1,0 +1,262 @@
+---
+# defaults file for elasticsearch
+#
+# Everything in here is meant to be overridden from inventory, group_vars or
+# host_vars. Values the role derives itself (package specs, the cluster
+# topology read from the inventory) live in vars/ instead.
+#
+# Several defaults read an `elastic_*` variable first. Those are the Elastic
+# Stack's central settings, shared by the elasticsearch, kibana, logstash,
+# fleetserver and elastic_agent roles: set `elastic_version` once in
+# group_vars/all and every component follows it, or set the component's own
+# variable to override it for that component only. docs/elastic-stack.md has
+# the full list.
+
+# --------------------------------------------------------------------------
+# Release
+# --------------------------------------------------------------------------
+
+# The exact release to install, e.g. "9.5.7". Never a range and never empty:
+# a node that installs "whatever is newest" is a node nobody chose a version
+# for. Kibana, Fleet Server and Elastic Agent may not be newer than this.
+elasticsearch_version: "{{ elastic_version | default('9.5.7') }}"
+
+# Hold the package (dpkg hold on Ubuntu, dnf versionlock on EL), so
+# unattended-upgrades, a stray `apt upgrade` or `dnf update`, or the patching
+# role cannot restart a node on a release nobody chose.
+elasticsearch_package_hold: true
+
+# Guard on tasks/upgrade.yml, which playbooks/elastic-upgrade.yml runs one
+# node at a time. A normal run never upgrades: it refuses to run against a
+# node whose installed release differs from elasticsearch_version.
+elasticsearch_upgrade_enabled: "{{ elastic_upgrade_enabled | default(false) }}"
+
+# --------------------------------------------------------------------------
+# Package repository
+# --------------------------------------------------------------------------
+
+elasticsearch_repository_key_url: "https://artifacts.elastic.co/GPG-KEY-elasticsearch"
+elasticsearch_apt_repository_url: "https://artifacts.elastic.co/packages/{{ elasticsearch_version_major }}.x/apt"
+elasticsearch_yum_repository_url: "https://artifacts.elastic.co/packages/{{ elasticsearch_version_major }}.x/yum"
+
+# --------------------------------------------------------------------------
+# Cluster topology
+# --------------------------------------------------------------------------
+
+# The inventory group whose hosts form the cluster. A group with one host is a
+# standalone node; every host in the group with `master` in its node roles is
+# a seed host and, on the very first start, an initial master node.
+elasticsearch_group: "{{ elastic_elasticsearch_group | default('elasticsearch_cluster') }}"
+
+elasticsearch_cluster_name: "elasticsearch"
+elasticsearch_node_name: "{{ inventory_hostname }}"
+
+# Set per host. Any combination of the roles in elasticsearch_valid_node_roles
+# (vars/main.yml); an empty list makes a coordinating-only node.
+#   es01: { elasticsearch_node_roles: [master, data, ingest] }
+#   es04: { elasticsearch_node_roles: [master] }
+#   es05: { elasticsearch_node_roles: [] }
+elasticsearch_node_roles: "{{ elasticsearch_default_node_roles }}"
+
+# The address other nodes and clients reach this node on. It ends up in the
+# node's certificate, in the seed hosts of every other node, and in the
+# Elasticsearch URLs the other Elastic roles derive. Set it in inventory, not
+# in a play, so the other hosts see the same value.
+elasticsearch_publish_host: "{{ ansible_host | default(inventory_hostname) }}"
+
+# What the node binds to: loopback, for the local checks this role makes, and
+# the publish address.
+elasticsearch_network_host:
+  - "_local_"
+  - "{{ elasticsearch_publish_host }}"
+
+elasticsearch_http_port: 9200
+elasticsearch_transport_port: 9300
+
+elasticsearch_data_dir: "/var/lib/elasticsearch"
+elasticsearch_log_dir: "/var/log/elasticsearch"
+
+# The JVM heap, e.g. "4g". Empty lets Elasticsearch size it from the node's
+# roles and memory, which is what Elastic recommends.
+elasticsearch_heap_size: ""
+
+# What Elastic requires as the minimum for a production node.
+elasticsearch_vm_max_map_count: 262144
+
+# Further lines for jvm.options.d, e.g. ["-XX:+HeapDumpOnOutOfMemoryError"].
+elasticsearch_jvm_options: []
+
+# Collect monitoring data about the cluster in the cluster itself
+# (xpack.monitoring.collection.enabled), for Stack Monitoring in Kibana.
+# Elastic deprecated this legacy collection in 7.16 and removes it in 10.0,
+# in favour of Stack Monitoring through Elastic Agent or Metricbeat: switch
+# it off before an upgrade to 10.
+elasticsearch_monitoring_collection_enabled: true
+
+# Anything else elasticsearch.yml accepts, rendered after the role's own
+# settings:
+#   elasticsearch_settings:
+#     indices.memory.index_buffer_size: "20%"
+#     action.destructive_requires_name: true
+elasticsearch_settings: {}
+
+# Plugins installed with elasticsearch-plugin, e.g. ["analysis-icu"]. They are
+# reinstalled for the new release during an upgrade.
+elasticsearch_plugins: []
+
+# --------------------------------------------------------------------------
+# TLS
+# --------------------------------------------------------------------------
+#
+# TLS is always on, for HTTP and for the transport layer between nodes. Each
+# node has one certificate with the subject alternative names below, used for
+# both.
+
+# "internal-ca": a CA on elasticsearch_ca_host signs a certificate for every
+# node, from a key that never leaves the node. The CA's private key never
+# leaves the CA host. The kibana, fleetserver and elastic_agent roles sign
+# their certificates with the same CA.
+#
+# "file": your own certificates, from the paths below on the control node.
+elasticsearch_tls_certificate_source: "{{ elastic_tls_certificate_source | default('internal-ca') }}"
+
+# The host that holds the CA. Defaults to the first master-eligible node of the
+# cluster.
+elasticsearch_ca_host: "{{ elastic_ca_host | default(elasticsearch_master_hosts | first | default(inventory_hostname), true) }}"
+elasticsearch_ca_dir: "{{ elastic_ca_dir | default('/etc/elastic-ca') }}"
+elasticsearch_ca_common_name: "Elastic Stack CA"
+elasticsearch_ca_days: 3650
+
+elasticsearch_tls_key_size: 3072
+elasticsearch_tls_days: 825
+
+# More names or addresses for this node's certificate, e.g. a load balancer:
+# ["es.example.com", "10.0.0.100"]. The node's names, its publish address and
+# localhost are always in it.
+elasticsearch_tls_extra_sans: []
+
+# The other components this role issues certificates for, from the same CA:
+# every host of each group gets one, with its inventory name, its publish
+# address (the variable named here, else ansible_host), its FQDN when known,
+# localhost, and the names in its extra-names variable. Their roles copy them
+# from the CA host's store; they issue nothing themselves.
+elasticsearch_certificate_consumers:
+  - component: kibana
+    group: "{{ elastic_kibana_group | default('kibana') }}"
+    publish_host_var: kibana_publish_host
+    extra_names_var: kibana_tls_extra_sans
+  - component: fleetserver
+    group: "{{ elastic_fleet_server_group | default('fleet_server') }}"
+    publish_host_var: fleetserver_publish_host
+    extra_names_var: fleetserver_tls_extra_sans
+  - component: logstash
+    group: "{{ elastic_logstash_group | default('logstash') }}"
+    publish_host_var: logstash_publish_host
+    extra_names_var: logstash_tls_extra_sans
+
+# "file" source only: paths on the control node. The CA certificate is the one
+# every node and every client trusts.
+elasticsearch_tls_ca_certificate_file: "{{ elastic_ca_certificate_file | default('') }}"
+elasticsearch_tls_certificate_file: ""
+elasticsearch_tls_key_file: ""
+
+# --------------------------------------------------------------------------
+# Security
+# --------------------------------------------------------------------------
+
+# Password of the built-in elastic superuser. It bootstraps the cluster's
+# security and is the account this role talks to the API with. A placeholder
+# the role refuses: set the real one from Ansible Vault.
+elasticsearch_elastic_password: "{{ elastic_superuser_password | default('ChangeMe123!') }}"
+
+# Roles to create or update, in the shape of the create role API:
+# <https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-security-put-role>
+#   elasticsearch_roles:
+#     - name: logs_reader
+#       cluster: [monitor]
+#       indices:
+#         - names: ["logs-*"]
+#           privileges: [read, view_index_metadata]
+#
+# A role that is not in this list is left alone.
+elasticsearch_roles: []
+
+# Users to create or update. `roles` is required; `full_name`, `email`,
+# `metadata` and `enabled` are optional. A password that no longer works is
+# reset to the one given here.
+#   elasticsearch_users:
+#     - username: logstash_internal
+#       password: "{{ vault_logstash_internal_password }}"
+#       roles: [logstash_writer]
+#
+# A user that is not in this list is left alone. Built-in users are refused:
+# Kibana and Fleet Server use service account tokens instead.
+elasticsearch_users: []
+
+# Create the logstash_writer role below, which the logstash role's user needs.
+elasticsearch_logstash_writer_role_enabled: true
+
+# What Logstash may do: the privileges Elastic documents for a Logstash
+# writer, for both classic logstash-* indices and data streams.
+# <https://www.elastic.co/docs/reference/logstash/secure-connection>
+elasticsearch_logstash_writer_role:
+  name: logstash_writer
+  cluster:
+    - manage_index_templates
+    - manage_ilm
+    - monitor
+  indices:
+    - names: ["logstash-*"]
+      privileges: [write, create, create_index, manage, manage_ilm]
+    - names: ["logs-*-*", "metrics-*-*"]
+      privileges: [create_doc, auto_configure]
+
+# Hide the tasks that handle passwords from the output. Switch this off for a
+# run where you need to see why one of them failed: it prints the passwords.
+elasticsearch_no_log: "{{ elastic_no_log | default(true) }}"
+
+# --------------------------------------------------------------------------
+# Firewall
+# --------------------------------------------------------------------------
+
+# Open the HTTP and transport ports in ufw or firewalld. firewalld rules are
+# only added while firewalld runs; the role never turns a firewall on.
+elasticsearch_firewall_enabled: true
+
+# Who may reach the REST API. Every client of the cluster does — Kibana,
+# Logstash, Fleet Server, every Elastic Agent — and every request needs TLS
+# and credentials, so the default is everyone. Narrow it where you can.
+elasticsearch_firewall_http_sources:
+  - "0.0.0.0/0"
+
+# Who may reach the transport port: the cluster's own nodes, by their publish
+# address. Has to be addresses or networks, not names.
+elasticsearch_firewall_transport_sources: "{{ elasticsearch_cluster_publish_hosts }}"
+
+# --------------------------------------------------------------------------
+# Validation
+# --------------------------------------------------------------------------
+
+# The cluster health a run has to end on. "yellow" is for a deliberately
+# under-replicated cluster, never for hiding a problem.
+elasticsearch_validate_health_status: "green"
+
+# How long to wait for a node to answer, and for the cluster to reach that
+# health, after a start or restart.
+elasticsearch_validate_retries: 60
+elasticsearch_validate_delay: 5
+
+# --------------------------------------------------------------------------
+# Rolling upgrades and restarts
+# --------------------------------------------------------------------------
+
+# Free disk space a node needs before it is touched: shards that move while it
+# is down need room elsewhere, and a node over the flood-stage watermark makes
+# its indices read-only.
+elasticsearch_upgrade_min_free_disk_percent: 20
+
+# How long to wait for the cluster to recover after each node, as retries of
+# elasticsearch_upgrade_health_delay seconds. Recovery of a large node takes
+# a while; the default allows an hour.
+elasticsearch_upgrade_health_retries: 360
+elasticsearch_upgrade_health_delay: 10

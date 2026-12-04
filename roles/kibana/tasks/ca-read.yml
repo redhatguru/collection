@@ -1,0 +1,21 @@
+---
+# Sets kibana_elasticsearch_ca_pem: the CA certificate Kibana trusts for
+# Elasticsearch, from the control node or from the CA host.
+
+- name: "ALL | Read the CA certificate from the control node"
+  ansible.builtin.set_fact:
+    kibana_elasticsearch_ca_pem: "{{ lookup('ansible.builtin.file', kibana_elasticsearch_ca_certificate_file) }}"
+  when: kibana_elasticsearch_ca_source == 'file'
+
+- name: "ALL | Read the CA certificate from the CA host"
+  ansible.builtin.slurp:
+    src: "{{ kibana_ca_certificate_path }}"
+  become: true
+  delegate_to: "{{ kibana_ca_host }}"
+  register: kibana_ca_certificate_read
+  when: kibana_elasticsearch_ca_source == 'ca_host'
+
+- name: "ALL | Keep the CA certificate read from the CA host"
+  ansible.builtin.set_fact:
+    kibana_elasticsearch_ca_pem: "{{ kibana_ca_certificate_read.content | b64decode }}"
+  when: kibana_elasticsearch_ca_source == 'ca_host'

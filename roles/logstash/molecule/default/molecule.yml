@@ -1,0 +1,123 @@
+---
+# Logstash in containers — Rocky Linux 9 and Ubuntu 26.04, each with systemd
+# as PID 1 — writing to one Elasticsearch container that converge builds
+# first with the elasticsearch role, including Logstash's user and the
+# certificate for its Elastic Agent input. Only what belongs to a host's
+# kernel is left out (no reboot, no firewall); the VM scenarios test those.
+#
+# converge installs 9.5.6 with the Elastic Agent input on (with TLS) and a
+# pipeline that writes events, idempotence proves a second run changes
+# nothing, side_effect switches the syslog input on and the agent input off,
+# changes the pipeline, tries a broken one (which has to be refused without
+# touching the running Logstash), and upgrades Elasticsearch and then
+# Logstash. verify checks the inputs, the pipelines and the documents written.
+dependency:
+  name: galaxy
+driver:
+  name: docker
+platforms:
+  - name: ls-es
+    image: rockylinux/rockylinux:9
+    dockerfile: ../resources/Dockerfile.j2
+    pre_build_image: false
+    command: /sbin/init
+    cgroupns_mode: host
+    privileged: false
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    tmpfs:
+      - /run
+      - /run/lock
+      - /tmp
+    docker_networks:
+      - name: molecule-logstash
+    networks:
+      - name: molecule-logstash
+    groups:
+      - elasticsearch_cluster
+  - name: ls-rocky9
+    image: rockylinux/rockylinux:9
+    dockerfile: ../resources/Dockerfile.j2
+    pre_build_image: false
+    command: /sbin/init
+    cgroupns_mode: host
+    privileged: false
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    tmpfs:
+      - /run
+      - /run/lock
+      - /tmp
+    networks:
+      - name: molecule-logstash
+    groups:
+      - logstash
+  - name: ls-ubuntu2604
+    image: ubuntu:26.04
+    dockerfile: ../resources/Dockerfile.j2
+    pre_build_image: false
+    command: /sbin/init
+    cgroupns_mode: host
+    privileged: false
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    tmpfs:
+      - /run
+      - /run/lock
+      - /tmp
+    networks:
+      - name: molecule-logstash
+    groups:
+      - logstash
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_ROLES_PATH: "../../.."
+  playbooks:
+    prepare: ../resources/prepare.yml
+    converge: ../resources/converge.yml
+    side_effect: ../resources/side-effect.yml
+    verify: ../resources/verify.yml
+  # Inline rather than in group_vars files: the scenario sets other roles'
+  # variables too. Containers publish their own name, which Docker's network
+  # resolves, so no host needs an address set. Every password here is
+  # obviously not a secret: it is in a public repository.
+  inventory:
+    group_vars:
+      all:
+        logstash_test_initial_version: 9.5.6
+        logstash_test_target_version: 9.5.7
+        logstash_test_elastic_password: Molecule-elastic-not-a-secret
+      elasticsearch_cluster:
+        elasticsearch_version: 9.5.6
+        elasticsearch_elastic_password: Molecule-elastic-not-a-secret
+        elasticsearch_heap_size: 1g
+        elasticsearch_cluster_name: molecule
+        elasticsearch_validate_retries: 90
+        elasticsearch_upgrade_health_retries: 120
+        elasticsearch_upgrade_health_delay: 5
+        elasticsearch_users:
+          - username: logstash_internal
+            password: Molecule-logstash-not-a-secret
+            roles:
+              - logstash_writer
+      logstash:
+        logstash_version: 9.5.6
+        logstash_elasticsearch_password: Molecule-logstash-not-a-secret
+        logstash_heap_size: 512m
+verifier:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - cleanup
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - idempotence
+    - side_effect
+    - verify
+    - cleanup
+    - destroy

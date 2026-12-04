@@ -1,0 +1,218 @@
+---
+# Checks each Kibana the way an operator would, after a restart: the package
+# and its hold, the service, the status API on the published address over
+# TLS, the configuration, the keystore and the service account. Nothing here
+# asks the role what it did. The last play checks what the role refuses.
+
+- name: Verify Kibana
+  hosts: kibana
+  gather_facts: true
+  vars:
+    kibana_test_url: "https://{{ inventory_hostname }}:5601"
+    kibana_test_ca: /etc/kibana/certs/ca.crt
+
+  tasks:
+    # A container cannot reboot; a restart still proves the service comes back
+    # with what is on disk, not with what a run left in memory.
+    - name: "ALL | Restart Kibana before checking anything"
+      ansible.builtin.systemd_service:
+        name: kibana
+        state: restarted
+      become: true
+
+    # The unit is still starting right after the restart; only a unit that
+    # stays down is a failure.
+    - name: "ALL | Wait for the service to be active again after the restart"
+      ansible.builtin.command:
+        argv: [systemctl, is-active, kibana]
+      register: kibana_test_active
+      changed_when: false
+      failed_when: false
+      until: kibana_test_active.stdout == 'active'
+      retries: 30
+      delay: 10
+
+    - name: "ALL | Collect the state of the host's services and packages"
+      ansible.builtin.service_facts:
+
+    - name: "ALL | Collect the versions of the packages installed on this host"
+      ansible.builtin.package_facts:
+
+    - name: "ALL | Assert Kibana is the target release, enabled, and came back after the restart"
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['services']['kibana.service']['state'] == 'running'
+          - ansible_facts['services']['kibana.service']['status'] == 'enabled'
+          - ansible_facts['packages']['kibana'][0]['version'] is match(kibana_test_target_version | regex_escape ~ '$')
+
+    - name: "DEBIAN | Read whether the package is held"
+      ansible.builtin.command:
+        argv: [dpkg-query, --show, "--showformat=${Status}", kibana]
+      register: kibana_test_hold
+      changed_when: false
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: "RHEL | Read the package version locks"
+      ansible.builtin.command:
+        argv: [dnf, versionlock, list]
+      become: true
+      register: kibana_test_lock
+      changed_when: false
+      when: ansible_facts['os_family'] == 'RedHat'
+
+    - name: "ALL | Assert the package is held at the target release"
+      ansible.builtin.assert:
+        that:
+          - >-
+            ('hold' in kibana_test_hold.stdout)
+            if ansible_facts['os_family'] == 'Debian'
+            else ('kibana-0:' ~ kibana_test_target_version) in kibana_test_lock.stdout
+
+    - name: "ALL | Wait for Kibana on its published address, trusting only the cluster's CA"
+      ansible.builtin.uri:
+        url: "{{ kibana_test_url }}/api/status"
+        url_username: elastic
+        url_password: "{{ kibana_test_elastic_password }}"
+        force_basic_auth: true
+        ca_path: "{{ kibana_test_ca }}"
+        status_code: [200, 503]
+      become: true
+      register: kibana_test_status
+      until: kibana_test_status.status == 200 and kibana_test_status.json.status.overall.level == 'available'
+      retries: 60
+      delay: 10
+
+    - name: "ALL | Assert Kibana is available on the target release and connected to Elasticsearch"
+      ansible.builtin.assert:
+        that:
+          - kibana_test_status.json.version.number == kibana_test_target_version
+          - kibana_test_status.json.status.core.elasticsearch.level == 'available'
+
+    - name: "ALL | Ask a protected Kibana API without credentials"
+      ansible.builtin.uri:
+        url: "{{ kibana_test_url }}/api/security/role"
+        ca_path: "{{ kibana_test_ca }}"
+        status_code: 401
+      become: true
+
+    - name: "ALL | Read the certificate Kibana presents"
+      community.crypto.get_certificate:
+        host: "{{ inventory_hostname }}"
+        port: 5601
+        ca_cert: "{{ kibana_test_ca }}"
+      become: true
+      register: kibana_test_certificate
+
+    - name: "ALL | Read the details of the certificate that was presented"
+      community.crypto.x509_certificate_info:
+        content: "{{ kibana_test_certificate.cert }}"
+      register: kibana_test_certificate_info
+
+    - name: "ALL | Assert the certificate is the internal CA's, for this host's address"
+      ansible.builtin.assert:
+        that:
+          - kibana_test_certificate_info.issuer.commonName == 'Elastic Stack CA'
+          - ('DNS:' ~ inventory_hostname) in kibana_test_certificate_info.subject_alt_name
+
+    - name: "ALL | Read the rendered configuration"
+      ansible.builtin.slurp:
+        src: /etc/kibana/kibana.yml
+      become: true
+      register: kibana_test_config
+
+    - name: "ALL | Assert the configuration points at the cluster and holds no secret"
+      ansible.builtin.assert:
+        that:
+          - kibana_test_config_parsed['elasticsearch.hosts'] == ['https://kb-es:9200']
+          - kibana_test_config_parsed['elasticsearch.ssl.verificationMode'] == 'full'
+          - "'elasticsearch.password' not in kibana_test_config_parsed"
+          - "'elasticsearch.serviceAccountToken' not in kibana_test_config_parsed"
+          - kibana_test_config.content | b64decode is not search('not-a-secret')
+      vars:
+        kibana_test_config_parsed: "{{ kibana_test_config.content | b64decode | from_yaml }}"
+
+    - name: "ALL | List the keystore"
+      ansible.builtin.command:
+        argv: [/usr/share/kibana/bin/kibana-keystore, list]
+      become: true
+      register: kibana_test_keystore
+      changed_when: false
+
+    - name: "ALL | Read the token file's permissions"
+      ansible.builtin.stat:
+        path: /etc/kibana/.elasticsearch-service-token
+      become: true
+      register: kibana_test_token_file
+
+    - name: "ALL | Assert the secrets are in the keystore and the token file is root's alone"
+      ansible.builtin.assert:
+        that:
+          - "'elasticsearch.serviceAccountToken' in kibana_test_keystore.stdout_lines"
+          - "'xpack.encryptedSavedObjects.encryptionKey' in kibana_test_keystore.stdout_lines"
+          - kibana_test_token_file.stat.mode == '0600'
+          - kibana_test_token_file.stat.pw_name == 'root'
+
+- name: Verify the service account tokens in Elasticsearch
+  hosts: elasticsearch_cluster
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Read the tokens of the elastic/kibana service account"
+      ansible.builtin.uri:
+        url: "https://localhost:9200/_security/service/elastic/kibana/credential"
+        url_username: elastic
+        url_password: "{{ kibana_test_elastic_password }}"
+        force_basic_auth: true
+        ca_path: /etc/elasticsearch/certs/ca.crt
+      become: true
+      register: kibana_test_tokens
+
+    - name: "ALL | Assert each Kibana has a token of its own, and no other is left behind"
+      ansible.builtin.assert:
+        that:
+          - kibana_test_tokens.json.tokens.keys() | sort == ['kibana-kb-rocky9', 'kibana-kb-ubuntu2604']
+
+- name: Verify what the role refuses on a running Kibana
+  hosts: kibana
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Try to downgrade"
+      block:
+        - name: "ALL | Ask for the release Kibana came from"
+          ansible.builtin.include_role:
+            name: kibana
+            tasks_from: preflight.yml
+          vars:
+            kibana_version: "{{ kibana_test_initial_version }}"
+
+        - name: "ALL | Record that the role accepted the downgrade"
+          ansible.builtin.set_fact:
+            kibana_test_refused_downgrade: false
+      rescue:
+        - name: "ALL | Record that the role refused the downgrade"
+          ansible.builtin.set_fact:
+            kibana_test_refused_downgrade: true
+
+    - name: "ALL | Try a Kibana newer than Elasticsearch"
+      block:
+        - name: "ALL | Ask a normal run for a newer release"
+          ansible.builtin.include_role:
+            name: kibana
+            tasks_from: preflight.yml
+          vars:
+            kibana_version: "9.6.0"
+
+        - name: "ALL | Record that the role accepted it"
+          ansible.builtin.set_fact:
+            kibana_test_refused_newer: false
+      rescue:
+        - name: "ALL | Record that the role refused it"
+          ansible.builtin.set_fact:
+            kibana_test_refused_newer: true
+
+    - name: "ALL | Assert the role refused both"
+      ansible.builtin.assert:
+        that:
+          - kibana_test_refused_downgrade
+          - kibana_test_refused_newer

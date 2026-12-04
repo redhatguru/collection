@@ -23,3 +23,20 @@ releases:
         - postgresql - Add playbooks/postgresql-major-upgrade.yml and playbooks/postgresql-major-upgrade-cleanup.yml for upgrades with pg_upgrade.
         - postgresql - Add postgresql_package_version to pin a minor release, and hold the packages.
         - postgresql - Add playbooks/postgresql-install.yml and playbooks/postgresql-databases.yml as separate entry points.
+  2.1.0:
+    release_date: '2026-12-04'
+    changes:
+      release_summary: >-
+        Five roles for the Elastic Stack: an Elasticsearch cluster shaped by
+        the inventory, Kibana, Logstash, Fleet Server and Elastic Agent, with
+        TLS from an internal CA, pinned releases and a rolling upgrade in
+        Elastic's order.
+      major_changes:
+        - elasticsearch - New role. A standalone node or a cluster shaped by the inventory, with TLS and native security.
+        - elasticsearch - The stack's certificate authority, issuing the certificates of every Elastic component.
+        - elasticsearch - Rolling upgrade in Elastic's order, after a compatibility check of the whole stack.
+        - kibana - New role. Kibana with a service account token and its secrets in the keystore.
+        - logstash - New role. Elastic Agent, Beats and syslog inputs to switch on and off, and checked pipelines.
+        - fleetserver - New role. Elastic Agent as a Fleet Server, with Fleet set up in Kibana through its API.
+        - elastic_agent - New role. Elastic Agent enrolled into Fleet through the Fleet Server.
+        - Add playbooks/elastic-stack.yml, playbooks/elastic-upgrade.yml, a playbook per component, and inventories/lab-elastic.

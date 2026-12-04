@@ -1,0 +1,9 @@
+---
+- name: Converge
+  hosts: all
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Ensure Elasticsearch is installed, configured and secured"
+      ansible.builtin.include_role:
+        name: elasticsearch

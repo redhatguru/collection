@@ -1,0 +1,286 @@
+---
+# Moves one node to elasticsearch_version, following Elastic's rolling upgrade:
+# <https://www.elastic.co/docs/deploy-manage/upgrade/deployment-or-cluster/elasticsearch>
+#
+# playbooks/elastic-upgrade.yml runs this with serial: 1, data tiers first
+# (frozen, cold, warm, hot, then the other data nodes), then the remaining
+# nodes that are not master-eligible, and the master-eligible nodes last. One
+# node at a time is enforced below rather than assumed.
+#
+# Before a node is touched, the cluster has to be healthy, complete, have room
+# on the node, and keep a master quorum without it. Run in check mode, this
+# prints what it would do and stops there.
+
+- name: "ALL | Ensure the upgrade runs one node at a time"
+  ansible.builtin.assert:
+    that:
+      - ansible_play_batch | length == 1
+    fail_msg: >-
+      This upgrade would touch {{ ansible_play_batch | length }} nodes at once
+      ({{ ansible_play_batch | join(', ') }}). Run the play with serial: 1, as
+      playbooks/elastic-upgrade.yml does.
+    quiet: true
+
+- name: "ALL | Ensure the upgrade was asked for deliberately"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_upgrade_enabled | bool
+    fail_msg: >-
+      elasticsearch_upgrade_enabled (or elastic_upgrade_enabled) is false. An
+      Elasticsearch node cannot be downgraded once it has run the new release,
+      so an upgrade only happens when it is asked for.
+    quiet: true
+  when: not ansible_check_mode
+
+- name: "ALL | Ensure the upgrade passed the compatibility check first"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_upgrade_compatibility_passed | default(false) | bool
+    fail_msg: >-
+      No compatibility check has passed in this run. Upgrade through
+      playbooks/elastic-upgrade.yml, which runs it first, or include
+      tasks_from: upgrade-compatibility.yml on the cluster before this.
+    quiet: true
+
+- name: "ALL | Mark this run as an upgrade for the checks that follow"
+  ansible.builtin.set_fact:
+    elasticsearch_upgrading: true
+
+- name: "ALL | Verify the variables and the host"
+  ansible.builtin.include_tasks: preflight.yml
+
+- name: "ALL | Ensure there is an Elasticsearch on this node to upgrade"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_installed_version | length > 0
+    fail_msg: >-
+      Elasticsearch is not installed on {{ inventory_hostname }}, so there is
+      nothing to upgrade. Install it with playbooks/elasticsearch.yml.
+    quiet: true
+
+- name: "ALL | Ensure the upgrade follows a path Elastic supports"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_upgrade_target_major - elasticsearch_upgrade_source_major <= 1
+      - >-
+        elasticsearch_upgrade_target_major == elasticsearch_upgrade_source_major
+        or elasticsearch_installed_version is version(elasticsearch_upgrade_minimum_source, '>=')
+    fail_msg: >-
+      {{ inventory_hostname }} runs {{ elasticsearch_installed_version }}.
+      Elastic supports an upgrade to {{ elasticsearch_version }} from
+      {{ elasticsearch_upgrade_minimum_source }} or later within the previous
+      major release only. Upgrade to that release first.
+    quiet: true
+  vars:
+    elasticsearch_upgrade_source_major: "{{ elasticsearch_installed_version | split('.') | first | int }}"
+    elasticsearch_upgrade_target_major: "{{ elasticsearch_version_major | int }}"
+    elasticsearch_upgrade_minimum_source: >-
+      {{ elasticsearch_major_upgrade_minimum_source[elasticsearch_version | regex_search('^[0-9]+\.[0-9]+')]
+         | default(elasticsearch_major_upgrade_minimum_source[elasticsearch_version_major] | default('0.0.0')) }}
+
+- name: "ALL | Print what the upgrade does on this node"
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} ({{ elasticsearch_node_roles | join(', ') | default('coordinating only', true) }}):
+      {{ ('upgrade ' ~ elasticsearch_installed_version ~ ' to ' ~ elasticsearch_version)
+         if elasticsearch_installed_version != elasticsearch_version
+         else 'already runs ' ~ elasticsearch_version ~ ', nothing to do' }}{{ ' (check mode: nothing is changed)' if ansible_check_mode else '' }}
+
+- name: "ALL | Record this node's upgrade report"
+  ansible.builtin.set_fact:
+    elasticsearch_upgrade_result: >-
+      {{ 'UNCHANGED' if elasticsearch_installed_version == elasticsearch_version
+         else ('PLANNED' if ansible_check_mode else 'UPGRADING') }}
+
+- name: "ALL | Stop here for a node that is already upgraded, or in check mode"
+  ansible.builtin.meta: end_host
+  when: elasticsearch_installed_version == elasticsearch_version or ansible_check_mode
+
+# --------------------------------------------------------------------------
+# Before the node goes down
+# --------------------------------------------------------------------------
+
+- name: "ALL | Read the state of the cluster before touching this node"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_api_url }}/{{ item }}"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+  become: true
+  register: elasticsearch_upgrade_state
+  no_log: "{{ elasticsearch_no_log | bool }}"
+  loop:
+    - _cluster/health
+    - _nodes?filter_path=nodes.*.name,nodes.*.roles,nodes.*.version
+    - _nodes/_local/stats/fs?filter_path=nodes.*.fs.total
+
+- name: "ALL | Ensure the cluster is healthy, complete and has room before this node goes down"
+  ansible.builtin.assert:
+    that:
+      - >-
+        elasticsearch_upgrade_health.status == 'green'
+        or (elasticsearch_upgrade_health.status == 'yellow'
+            and elasticsearch_upgrade_nodes | map(attribute='version') | unique | length > 1)
+      - elasticsearch_upgrade_health.relocating_shards == 0
+      - elasticsearch_upgrade_health.initializing_shards == 0
+      - elasticsearch_cluster_node_names | difference(elasticsearch_upgrade_nodes | map(attribute='name') | list) | length == 0
+      - elasticsearch_upgrade_free_percent | float >= elasticsearch_upgrade_min_free_disk_percent | float
+    fail_msg: >-
+      The cluster is {{ elasticsearch_upgrade_health.status }} with
+      {{ elasticsearch_upgrade_health.relocating_shards }} relocating and
+      {{ elasticsearch_upgrade_health.initializing_shards }} initializing
+      shards; nodes present:
+      {{ elasticsearch_upgrade_nodes | map(attribute='name') | join(', ') }} of
+      {{ elasticsearch_cluster_node_names | join(', ') }};
+      {{ elasticsearch_upgrade_free_percent | float | round(1) }}% of this
+      node's disk is free (at least
+      {{ elasticsearch_upgrade_min_free_disk_percent }}% needed). An upgrade
+      starts from a green, complete cluster — or a yellow one whose nodes run
+      mixed releases mid-upgrade — and stops here otherwise.
+    quiet: true
+  vars:
+    elasticsearch_upgrade_health: "{{ elasticsearch_upgrade_state.results[0].json }}"
+    elasticsearch_upgrade_nodes: "{{ elasticsearch_upgrade_state.results[1].json.nodes.values() | list }}"
+    elasticsearch_upgrade_fs: "{{ (elasticsearch_upgrade_state.results[2].json.nodes.values() | first).fs.total }}"
+    elasticsearch_upgrade_free_percent: "{{ elasticsearch_upgrade_fs.available_in_bytes / elasticsearch_upgrade_fs.total_in_bytes * 100 }}"
+
+# With three master-eligible nodes, one may go; with five, two. A single one
+# can only go down with the cluster, which is what a single master means.
+- name: "ALL | Ensure the master-eligible nodes keep a quorum while this one is down"
+  ansible.builtin.assert:
+    that:
+      - >-
+        elasticsearch_master_hosts | length == 1
+        or (elasticsearch_upgrade_masters_up - 1) >= (elasticsearch_master_hosts | length // 2 + 1)
+    fail_msg: >-
+      {{ elasticsearch_upgrade_masters_up }} of
+      {{ elasticsearch_master_hosts | length }} master-eligible nodes are in
+      the cluster. Taking {{ inventory_hostname }} down would leave too few to
+      elect a master.
+    quiet: true
+  when: elasticsearch_is_master | bool
+  vars:
+    elasticsearch_upgrade_masters_up: >-
+      {{ elasticsearch_upgrade_state.results[1].json.nodes.values() | selectattr('roles', 'contains', 'master') | list | length }}
+
+- name: "ALL | Keep replicas where they are while this node is down"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_api_url }}/_cluster/settings"
+    method: PUT
+    body_format: json
+    body:
+      persistent:
+        cluster.routing.allocation.enable: primaries
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+  become: true
+  changed_when: true
+  no_log: "{{ elasticsearch_no_log | bool }}"
+  when: elasticsearch_is_data | bool and not elasticsearch_standalone | bool
+
+# Optional in Elastic's procedure, and cheap: shards that are flushed recover
+# from the node's own copy instead of replaying the translog.
+- name: "ALL | Flush the indices so this node's shards recover quickly"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_api_url }}/_flush"
+    method: POST
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+  become: true
+  changed_when: false
+  no_log: "{{ elasticsearch_no_log | bool }}"
+  when: elasticsearch_is_data | bool
+
+# --------------------------------------------------------------------------
+# The upgrade itself
+# --------------------------------------------------------------------------
+
+- name: "ALL | Ensure Elasticsearch is stopped on this node"
+  ansible.builtin.systemd_service:
+    name: "{{ elasticsearch_service_name }}"
+    state: stopped
+  become: true
+
+- name: "ALL | Ensure Elastic's package repository for the new release is available"
+  ansible.builtin.include_tasks: "repository-{{ ansible_facts['os_family'] }}.yml"
+
+- name: "ALL | Ensure the new release is installed and held"
+  ansible.builtin.include_tasks: "packages-{{ ansible_facts['os_family'] }}.yml"
+
+# The package's notification is spent here: this node is started below, not
+# restarted again later.
+- name: "ALL | Run the handlers the package change notified"
+  ansible.builtin.meta: flush_handlers
+
+# A plugin is built for one release, and a node with a plugin for another
+# release refuses to start.
+- name: "ALL | Ensure the plugins are the ones built for the new release"
+  ansible.builtin.shell:
+    cmd: >-
+      {{ elasticsearch_bin_dir }}/elasticsearch-plugin remove {{ item | quote }} &&
+      {{ elasticsearch_bin_dir }}/elasticsearch-plugin install --batch {{ item | quote }}
+  become: true
+  changed_when: true
+  loop: "{{ elasticsearch_plugins }}"
+
+- name: "ALL | Ensure Elasticsearch is running the new release"
+  ansible.builtin.systemd_service:
+    name: "{{ elasticsearch_service_name }}"
+    state: started
+    daemon_reload: true
+  become: true
+
+- name: "ALL | Wait for this node to rejoin the cluster"
+  ansible.builtin.include_tasks: api-wait-node.yml
+  vars:
+    elasticsearch_api_host: "{{ inventory_hostname }}"
+
+- name: "ALL | Ensure the node that rejoined runs the new release"
+  ansible.builtin.assert:
+    that:
+      - (elasticsearch_api_node.json.nodes.values() | first).version == elasticsearch_version
+    fail_msg: >-
+      {{ inventory_hostname }} came back running
+      {{ (elasticsearch_api_node.json.nodes.values() | first).version }}, not
+      {{ elasticsearch_version }}.
+    quiet: true
+
+- name: "ALL | Let the cluster allocate replicas again"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_api_url }}/_cluster/settings"
+    method: PUT
+    body_format: json
+    body:
+      persistent:
+        cluster.routing.allocation.enable: null
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+  become: true
+  changed_when: true
+  no_log: "{{ elasticsearch_no_log | bool }}"
+  when: elasticsearch_is_data | bool and not elasticsearch_standalone | bool
+
+- name: "ALL | Wait for the cluster to recover before the next node"
+  ansible.builtin.include_tasks: api-wait-health.yml
+  vars:
+    elasticsearch_api_host: "{{ inventory_hostname }}"
+    elasticsearch_wait_health: "{{ elasticsearch_validate_health_status }}"
+    elasticsearch_wait_allow_mixed_yellow: true
+    elasticsearch_wait_retries: "{{ elasticsearch_upgrade_health_retries }}"
+    elasticsearch_wait_delay: "{{ elasticsearch_upgrade_health_delay }}"
+
+- name: "ALL | Record that this node was upgraded"
+  ansible.builtin.set_fact:
+    elasticsearch_upgrade_result: UPGRADED
+    elasticsearch_restart_pending: false
+
+- name: "ALL | Report the upgraded node"
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }}: upgraded from {{ elasticsearch_version_before }} to {{ elasticsearch_version }}, cluster recovered"

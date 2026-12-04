@@ -1,0 +1,13 @@
+---
+- name: "ALL | Render and validate the configuration before it is written"
+  ansible.builtin.include_tasks: config-render.yml
+
+- name: "ALL | Ensure kibana.yml matches the role's variables"
+  ansible.builtin.template:
+    src: kibana.yml.j2
+    dest: "{{ kibana_conf_dir }}/kibana.yml"
+    owner: root
+    group: kibana
+    mode: "0660"
+  become: true
+  notify: "ALL | Restart Kibana so it runs the current release, configuration and certificates"

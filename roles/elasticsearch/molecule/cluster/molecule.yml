@@ -1,0 +1,124 @@
+---
+# A five-node cluster over both OS families, in the shape of the README's
+# inventory example:
+#
+#   es-01  Rocky 9       master, data, ingest   (holds the internal CA)
+#   es-02  Ubuntu 26.04  master, data, ingest
+#   es-03  Rocky 9       data, ingest
+#   es-04  Ubuntu 26.04  master                 (dedicated master)
+#   es-05  Rocky 9       coordinating only
+#
+# converge forms the cluster from the first four. side_effect then adds es-05
+# to the running cluster, writes data, and does a rolling upgrade of all five
+# in Elastic's order. verify checks the cluster, the data and every node.
+#
+# Needs about 11 GB of free memory. Reckon on 45 minutes.
+dependency:
+  name: galaxy
+driver:
+  name: vagrant
+  parallel: false
+  provider:
+    name: virtualbox
+platforms:
+  - name: es-01
+    box: bento/rockylinux-9
+    memory: 2048
+    cpus: 2
+    groups:
+      - elasticsearch_cluster
+    interfaces:
+      - network_name: private_network
+        ip: 10.10.40.11
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
+  - name: es-02
+    box: bento/ubuntu-26.04
+    memory: 2048
+    cpus: 2
+    groups:
+      - elasticsearch_cluster
+    interfaces:
+      - network_name: private_network
+        ip: 10.10.40.12
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
+  - name: es-03
+    box: bento/rockylinux-9
+    memory: 2048
+    cpus: 2
+    groups:
+      - elasticsearch_cluster
+    interfaces:
+      - network_name: private_network
+        ip: 10.10.40.13
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
+  - name: es-04
+    box: bento/ubuntu-26.04
+    memory: 2048
+    cpus: 2
+    groups:
+      - elasticsearch_cluster
+    interfaces:
+      - network_name: private_network
+        ip: 10.10.40.14
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
+  - name: es-05
+    box: bento/rockylinux-9
+    memory: 2048
+    cpus: 2
+    groups:
+      - elasticsearch_cluster
+      - elasticsearch_late_joiners
+    interfaces:
+      - network_name: private_network
+        ip: 10.10.40.15
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_ROLES_PATH: "../../.."
+  playbooks:
+    prepare: ../resources/prepare.yml
+    converge: ../resources/cluster/converge.yml
+    side_effect: ../resources/cluster/side-effect.yml
+    verify: ../resources/cluster/verify.yml
+  inventory:
+    links:
+      group_vars: ../resources/group_vars
+      host_vars: ../resources/host_vars
+verifier:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - cleanup
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - idempotence
+    - side_effect
+    - verify
+    - cleanup
+    - destroy
+ansible:
+  cfg:
+    ssh_connection:
+      retries: 5
+    defaults:
+      timeout: 60

@@ -1,0 +1,49 @@
+---
+# Unit tests: no VM, no package, no network. Every host is the control node
+# itself; what is tested is what the role derives from an inventory and what
+# it refuses. Run on every pull request by .github/workflows/elastic-stack.yml.
+dependency:
+  name: galaxy
+driver:
+  name: default
+  options:
+    managed: false
+platforms:
+  - name: es01
+  - name: kibana01
+  - name: fleet01
+  - name: fleet02
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_ROLES_PATH: "../../.."
+  inventory:
+    hosts:
+      all:
+        vars:
+          ansible_connection: local
+          ansible_python_interpreter: "{{ ansible_playbook_python }}"
+          fleetserver_admin_password: "UnitTestPassword-not-a-secret"
+        children:
+          elasticsearch_cluster:
+            hosts:
+              es01:
+                elasticsearch_publish_host: 10.10.0.11
+          kibana:
+            hosts:
+              kibana01:
+                kibana_publish_host: 10.10.0.21
+          fleet_server:
+            hosts:
+              fleet01:
+                fleetserver_publish_host: 10.10.0.41
+              fleet02:
+                fleetserver_publish_host: 10.10.0.42
+                fleetserver_port: 8221
+verifier:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - syntax
+    - converge

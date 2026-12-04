@@ -1,0 +1,145 @@
+---
+# Nothing here changes the host, except to give Ansible on Ubuntu the library
+# it reads the installed packages with.
+
+- name: "ALL | Ensure the role's variables are complete and valid"
+  ansible.builtin.import_tasks: preflight-variables.yml
+
+- name: "ALL | Ensure the operating system is one this role supports"
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['os_family'] in logstash_supported_os_families
+      - ansible_facts['distribution'] in logstash_supported_releases
+      - ansible_facts['distribution_major_version'] in logstash_supported_releases[ansible_facts['distribution']]
+    fail_msg: >-
+      {{ inventory_hostname }} runs {{ ansible_facts['distribution'] }}
+      {{ ansible_facts['distribution_version'] }}. This role supports Ubuntu
+      24.04 and 26.04, and RHEL, Rocky Linux and AlmaLinux 9 and 10.
+    quiet: true
+
+- name: "RHEL | Collect the versions of the packages installed on this host"
+  ansible.builtin.package_facts:
+    manager: rpm
+  when: ansible_facts['os_family'] == 'RedHat'
+
+# Ubuntu Server ships it; a minimal installation or a container image does
+# not, and package_facts cannot tell what is installed without it.
+- name: "DEBIAN | Ensure Ansible can read which packages are installed"
+  ansible.builtin.apt:
+    name: python3-apt
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  become: true
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: "DEBIAN | Collect the versions of the packages installed on this host"
+  ansible.builtin.package_facts:
+    manager: apt
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: "ALL | Record the release this host started the run with"
+  ansible.builtin.set_fact:
+    logstash_version_before: "{{ logstash_installed_version }}"
+
+- name: "ALL | Ensure the requested release is not a downgrade"
+  ansible.builtin.assert:
+    that:
+      - logstash_version is version(logstash_installed_version, '>=')
+    fail_msg: >-
+      {{ inventory_hostname }} runs Logstash {{ logstash_installed_version }}
+      and logstash_version asks for {{ logstash_version }}. The role only moves
+      forward.
+    quiet: true
+  when: logstash_installed_version | length > 0
+
+- name: "ALL | Ensure a normal run does not upgrade Logstash"
+  ansible.builtin.assert:
+    that:
+      - logstash_installed_version | length == 0 or logstash_installed_version == logstash_version
+    fail_msg: >-
+      {{ inventory_hostname }} runs Logstash {{ logstash_installed_version }}
+      and logstash_version asks for {{ logstash_version }}. Upgrades go through
+      playbooks/elastic-upgrade.yml with elastic_upgrade_enabled=true, after
+      Elasticsearch. Until then, set logstash_version back to
+      {{ logstash_installed_version }}.
+    quiet: true
+  when: not logstash_upgrading | default(false) | bool
+
+- name: "ALL | Read the CA certificate Logstash will trust for Elasticsearch"
+  ansible.builtin.include_tasks: ca-read.yml
+  when: logstash_elasticsearch_ca_source != 'system'
+
+# Asked as the user pipelines write with, so this proves the credentials too.
+- name: "ALL | Ask Elasticsearch, as Logstash's own user, which release it runs"
+  block:
+    - name: "ALL | Create a temporary file for the CA certificate"
+      ansible.builtin.tempfile:
+        state: file
+        suffix: .crt
+      register: logstash_preflight_ca_file
+      check_mode: false
+      changed_when: false
+      when: logstash_elasticsearch_ca_source != 'system'
+
+    - name: "ALL | Write the CA certificate into the temporary file"
+      ansible.builtin.copy:
+        content: "{{ logstash_elasticsearch_ca_pem }}"
+        dest: "{{ logstash_preflight_ca_file.path }}"
+        mode: "0600"
+      check_mode: false
+      changed_when: false
+      when: logstash_elasticsearch_ca_source != 'system'
+
+    - name: "ALL | Ask the first Elasticsearch URL for its release"
+      ansible.builtin.uri:
+        url: "{{ logstash_elasticsearch_urls | first }}/"
+        url_username: "{{ logstash_elasticsearch_username }}"
+        url_password: "{{ logstash_elasticsearch_password }}"
+        force_basic_auth: true
+        ca_path: "{{ logstash_preflight_ca_file.path if logstash_elasticsearch_ca_source != 'system' else omit }}"
+        status_code: [200, 401, 403]
+      register: logstash_preflight_elasticsearch
+      check_mode: false
+      no_log: "{{ logstash_no_log | bool }}"
+  rescue:
+    - name: "ALL | Stop, because Elasticsearch is not reachable"
+      ansible.builtin.fail:
+        msg: >-
+          {{ logstash_elasticsearch_urls | first }} could not be reached over
+          TLS from {{ inventory_hostname }}. Check that Elasticsearch runs, that
+          its certificate names that address, and that the firewall lets this
+          host through.
+  always:
+    - name: "ALL | Remove the temporary CA file"
+      ansible.builtin.file:
+        path: "{{ logstash_preflight_ca_file.path }}"
+        state: absent
+      check_mode: false
+      changed_when: false
+      when: logstash_preflight_ca_file.path is defined
+
+- name: "ALL | Ensure Logstash's user exists and may read the cluster's release"
+  ansible.builtin.assert:
+    that:
+      - logstash_preflight_elasticsearch.status == 200
+    fail_msg: >-
+      Elasticsearch answered {{ logstash_preflight_elasticsearch.status }} to
+      {{ logstash_elasticsearch_username }}. The user has to exist with the
+      logstash_writer role: add it to elasticsearch_users and run the
+      elasticsearch role, or check the password.
+    quiet: true
+
+- name: "ALL | Ensure Logstash's release is compatible with the cluster's"
+  ansible.builtin.assert:
+    that:
+      - logstash_elasticsearch_running_version | split('.') | first == logstash_version_major
+      - logstash_version is version(logstash_elasticsearch_running_version, '<=')
+    fail_msg: >-
+      Elasticsearch runs {{ logstash_elasticsearch_running_version }} and
+      logstash_version asks for {{ logstash_version }}. Logstash has to be on
+      the same major release as Elasticsearch, and not newer. Upgrade
+      Elasticsearch first.
+    quiet: true
+  vars:
+    logstash_elasticsearch_running_version: "{{ logstash_preflight_elasticsearch.json.version.number }}"

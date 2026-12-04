@@ -1,0 +1,125 @@
+---
+# Checks each Fleet Server after a restart, from its own host and from Fleet in
+# Kibana, which is what proves the enrollment.
+
+- name: Verify each Fleet Server
+  hosts: fleet_server
+  gather_facts: true
+
+  tasks:
+    # A container cannot reboot; a restart still proves the service comes back
+    # with what is on disk, not with what a run left in memory.
+    - name: "ALL | Restart Elastic Agent before checking anything"
+      ansible.builtin.systemd_service:
+        name: elastic-agent
+        state: restarted
+      become: true
+
+    # The unit is still starting right after the restart; only a unit that
+    # stays down is a failure.
+    - name: "ALL | Wait for the service to be active again after the restart"
+      ansible.builtin.command:
+        argv: [systemctl, is-active, elastic-agent]
+      register: fleetserver_test_active
+      changed_when: false
+      failed_when: false
+      until: fleetserver_test_active.stdout == 'active'
+      retries: 30
+      delay: 10
+
+    - name: "ALL | Collect the state of the host's services"
+      ansible.builtin.service_facts:
+
+    - name: "ALL | Collect the versions of the packages installed on this host"
+      ansible.builtin.package_facts:
+
+    - name: "ALL | Assert Elastic Agent is the target release, enabled, and came back after the restart"
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['services']['elastic-agent.service']['state'] == 'running'
+          - ansible_facts['services']['elastic-agent.service']['status'] == 'enabled'
+          - ansible_facts['packages']['elastic-agent'][0]['version'] is match(fleetserver_test_target_version | regex_escape ~ '$')
+
+    - name: "ALL | Wait for Fleet Server on its published address, trusting only the cluster's CA"
+      ansible.builtin.uri:
+        url: "https://{{ inventory_hostname }}:8220/api/status"
+        ca_path: /etc/elastic-agent/certs/ca.crt
+        status_code: [200, 503]
+      become: true
+      register: fleetserver_test_status
+      until: fleetserver_test_status.status == 200 and fleetserver_test_status.json.status == 'HEALTHY'
+      retries: 60
+      delay: 5
+
+    - name: "ALL | Read the token file's permissions"
+      ansible.builtin.stat:
+        path: /etc/elastic-agent/.fleet-server-service-token
+      become: true
+      register: fleetserver_test_token_file
+
+    - name: "ALL | Assert the service token is readable by root alone"
+      ansible.builtin.assert:
+        that:
+          - fleetserver_test_token_file.stat.mode == '0600'
+          - fleetserver_test_token_file.stat.pw_name == 'root'
+
+- name: Verify what Fleet says
+  hosts: kibana
+  gather_facts: false
+  vars:
+    fleetserver_test_api: "https://{{ inventory_hostname }}:5601/api/fleet"
+
+  tasks:
+    - name: "ALL | Read Fleet's Fleet Server hosts, output, policy and agents"
+      ansible.builtin.uri:
+        url: "{{ fleetserver_test_api }}/{{ item }}"
+        headers:
+          kbn-xsrf: "true"
+        url_username: elastic
+        url_password: "{{ fleetserver_test_elastic_password }}"
+        force_basic_auth: true
+        ca_path: /etc/kibana/certs/ca.crt
+      become: true
+      register: fleetserver_test_fleet
+      loop:
+        - fleet_server_hosts/ansible-fleet-server-hosts
+        - outputs/fleet-default-output
+        - agent_policies/fleet-server-policy
+        - agents?perPage=100
+
+    - name: "ALL | Assert Fleet knows both Fleet Servers, points agents at the cluster, and both are online on the target release"
+      ansible.builtin.assert:
+        that:
+          - fleetserver_test_fleet.results[0].json.item.host_urls | sort == ['https://fs-rocky9:8220', 'https://fs-ubuntu2604:8220']
+          - fleetserver_test_fleet.results[0].json.item.is_default
+          - fleetserver_test_fleet.results[1].json.item.hosts == ['https://fs-stack:9200']
+          - fleetserver_test_fleet.results[1].json.item.ssl.certificate_authorities | length == 1
+          - fleetserver_test_fleet.results[2].json.item.has_fleet_server
+          - fleetserver_test_online | length == 2
+          - fleetserver_test_online | map(attribute='agent.version') | unique | list == [fleetserver_test_target_version]
+      vars:
+        fleetserver_test_online: >-
+          {{ fleetserver_test_fleet.results[3].json['items']
+             | selectattr('policy_id', 'match', '^fleet-server-policy(#.*)?$')
+             | selectattr('status', 'equalto', 'online') | list }}
+
+- name: Verify the service account tokens in Elasticsearch
+  hosts: elasticsearch_cluster
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Read the tokens of the elastic/fleet-server service account"
+      ansible.builtin.uri:
+        url: "https://localhost:9200/_security/service/elastic/fleet-server/credential"
+        url_username: elastic
+        url_password: "{{ fleetserver_test_elastic_password }}"
+        force_basic_auth: true
+        ca_path: /etc/elasticsearch/certs/ca.crt
+      become: true
+      register: fleetserver_test_tokens
+
+    - name: "ALL | Assert each Fleet Server has a token of its own"
+      ansible.builtin.assert:
+        that:
+          - "'fleet-server-fs-rocky9' in fleetserver_test_tokens.json.tokens"
+          - "'fleet-server-fs-ubuntu2604' in fleetserver_test_tokens.json.tokens"

@@ -1,0 +1,200 @@
+---
+# The compatibility check every upgrade has to pass before any node is
+# touched. playbooks/elastic-upgrade.yml runs it first, once per cluster, and
+# tasks/upgrade.yml refuses to start without it. Read-only: it runs the same
+# in check mode, and is the core of the dry run.
+#
+# What it checks, after Elastic's upgrade preparation
+# (https://www.elastic.co/docs/deploy-manage/upgrade/prepare-to-upgrade):
+#
+#   1. The target releases of the whole stack fit each other: Kibana on
+#      Elasticsearch's major and minor release, Logstash and Fleet Server on
+#      its major release, none newer than Elasticsearch, Fleet Server not newer
+#      than Kibana, agents not newer than Fleet Server.
+#   2. Every node may go from the release it runs to the target: no
+#      downgrade, across a major release only from the minimum Elastic
+#      supports, one major release at a time.
+#   3. The cluster is green — or yellow only because an earlier run left its
+#      nodes on mixed releases.
+#   4. For an upgrade to a new major release, what Elastic's Upgrade Assistant
+#      checks: no critical deprecation in the cluster, no system index that
+#      still has to be migrated, and Kibana ready for the upgrade.
+#
+# Anything that fails stops the upgrade before it starts.
+
+- name: "ALL | Read the cluster's nodes, health, deprecations and system features"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_api_url }}/{{ item }}"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+  become: true
+  register: elasticsearch_compat_state
+  check_mode: false
+  run_once: true
+  no_log: "{{ elasticsearch_no_log | bool }}"
+  loop:
+    - _nodes?filter_path=nodes.*.name,nodes.*.version
+    - _cluster/health
+    - _migration/deprecations
+    - _migration/system_features
+
+- name: "ALL | Work out where the cluster is and where it is going"
+  ansible.builtin.set_fact:
+    elasticsearch_compat_versions: "{{ elasticsearch_compat_node_versions }}"
+    elasticsearch_compat_major_upgrade: >-
+      {{ elasticsearch_version_major | int > elasticsearch_compat_node_versions | first | split('.') | first | int }}
+    elasticsearch_compat_minimum_source: >-
+      {{ elasticsearch_major_upgrade_minimum_source[elasticsearch_version | regex_search('^[0-9]+\.[0-9]+')]
+         | default(elasticsearch_major_upgrade_minimum_source[elasticsearch_version_major] | default('0.0.0')) }}
+    elasticsearch_compat_critical: >-
+      {{ (elasticsearch_compat_deprecations.values() | reject('mapping') | flatten(levels=1)
+          + elasticsearch_compat_deprecations.values() | select('mapping') | map('dict2items') | flatten(levels=1)
+            | map(attribute='value') | flatten(levels=1))
+         | selectattr('level', 'equalto', 'critical') | map(attribute='message') | unique | list }}
+    elasticsearch_compat_warnings: >-
+      {{ (elasticsearch_compat_deprecations.values() | reject('mapping') | flatten(levels=1)
+          + elasticsearch_compat_deprecations.values() | select('mapping') | map('dict2items') | flatten(levels=1)
+            | map(attribute='value') | flatten(levels=1))
+         | selectattr('level', 'equalto', 'warning') | list | length }}
+  run_once: true
+  vars:
+    elasticsearch_compat_node_versions: >-
+      {{ elasticsearch_compat_state.results[0].json.nodes.values() | map(attribute='version')
+         | unique | community.general.version_sort | list }}
+    elasticsearch_compat_deprecations: "{{ elasticsearch_compat_state.results[2].json }}"
+
+- name: "ALL | Print the compatibility report"
+  ansible.builtin.debug:
+    msg:
+      - "ELASTIC STACK UPGRADE COMPATIBILITY CHECK"
+      - "  Elasticsearch     : {{ elasticsearch_compat_versions | join(', ') }} -> {{ elasticsearch_version }}{{ elasticsearch_compat_kind }}"
+      - "  Kibana            : -> {{ elasticsearch_stack_kibana_targets | join(', ') | default('not in the inventory', true) }}"
+      - "  Logstash          : -> {{ elasticsearch_stack_logstash_targets | join(', ') | default('not in the inventory', true) }}"
+      - "  Fleet Server      : -> {{ elasticsearch_stack_fleet_targets | join(', ') | default('not in the inventory', true) }}"
+      - "  Elastic Agent     : -> {{ elasticsearch_stack_agent_targets | join(', ') | default('not in the inventory', true) }}"
+      - "  Cluster health    : {{ elasticsearch_compat_state.results[1].json.status }}"
+      - "  Deprecations      : {{ elasticsearch_compat_critical | length }} critical, {{ elasticsearch_compat_warnings }} warnings"
+      - "  System features   : {{ elasticsearch_compat_state.results[3].json.migration_status }}"
+  run_once: true
+  vars:
+    elasticsearch_compat_kind: "{{ ' (major upgrade)' if elasticsearch_compat_major_upgrade | bool else '' }}"
+
+- name: "ALL | Ensure the target releases of the whole stack fit each other"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_stack_kibana_targets | reject('match', '^' ~ elasticsearch_version_minor | regex_escape ~ '\.') | list | length == 0
+      - elasticsearch_stack_kibana_targets | reject('version', elasticsearch_version, '<=') | list | length == 0
+      - elasticsearch_stack_logstash_targets | reject('match', '^' ~ elasticsearch_version_major ~ '\.') | list | length == 0
+      - elasticsearch_stack_logstash_targets | reject('version', elasticsearch_version, '<=') | list | length == 0
+      - elasticsearch_stack_fleet_targets | reject('match', '^' ~ elasticsearch_version_major ~ '\.') | list | length == 0
+      - elasticsearch_stack_fleet_targets | reject('version', elasticsearch_version, '<=') | list | length == 0
+      - >-
+        elasticsearch_stack_kibana_targets | length == 0
+        or elasticsearch_stack_fleet_targets | reject('version', elasticsearch_stack_kibana_targets | first, '<=') | list | length == 0
+      - >-
+        elasticsearch_stack_fleet_targets | length == 0
+        or elasticsearch_stack_agent_targets | reject('version', elasticsearch_stack_fleet_targets | first, '<=') | list | length == 0
+    fail_msg: >-
+      The stack would end up on releases that do not work together:
+      Elasticsearch {{ elasticsearch_version }}, Kibana
+      {{ elasticsearch_stack_kibana_targets | join(', ') }}, Logstash
+      {{ elasticsearch_stack_logstash_targets | join(', ') }}, Fleet Server
+      {{ elasticsearch_stack_fleet_targets | join(', ') }}, Elastic Agent
+      {{ elasticsearch_stack_agent_targets | join(', ') }}. Kibana has to match
+      Elasticsearch's major and minor release, Logstash and Fleet Server its
+      major release, and none may be newer than Elasticsearch; Fleet Server
+      may not be newer than Kibana, nor an agent than Fleet Server.
+    quiet: true
+  run_once: true
+
+- name: "ALL | Ensure every node may go from its release to the target"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_compat_versions | reject('version', elasticsearch_version, '<=') | list | length == 0
+      - elasticsearch_version_major | int - elasticsearch_compat_versions | first | split('.') | first | int <= 1
+      - >-
+        not elasticsearch_compat_major_upgrade | bool
+        or elasticsearch_compat_versions | select('match', '^' ~ (elasticsearch_version_major | int - 1) ~ '\.')
+           | reject('version', elasticsearch_compat_minimum_source, '>=') | list | length == 0
+    fail_msg: >-
+      The cluster's nodes run {{ elasticsearch_compat_versions | join(', ') }}
+      and the target is {{ elasticsearch_version }}. Elasticsearch cannot be
+      downgraded, moves one major release at a time, and reaches
+      {{ elasticsearch_version_major }}.x from {{ elasticsearch_compat_minimum_source }}
+      or later only. Upgrade to that release first.
+    quiet: true
+  run_once: true
+
+- name: "ALL | Ensure the cluster is healthy enough to start an upgrade"
+  ansible.builtin.assert:
+    that:
+      - >-
+        elasticsearch_compat_state.results[1].json.status == 'green'
+        or (elasticsearch_compat_state.results[1].json.status == 'yellow' and elasticsearch_compat_versions | length > 1)
+    fail_msg: >-
+      The cluster is {{ elasticsearch_compat_state.results[1].json.status }}.
+      An upgrade starts from a green cluster, or a yellow one an earlier,
+      interrupted upgrade left on mixed releases.
+    quiet: true
+  run_once: true
+
+- name: "ALL | Ensure nothing Elastic's Upgrade Assistant flags blocks a major upgrade"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_compat_critical | length == 0
+      - elasticsearch_compat_state.results[3].json.migration_status in ['NO_MIGRATION_NEEDED']
+    fail_msg: >-
+      This is an upgrade to Elasticsearch {{ elasticsearch_version_major }}, and
+      Elastic's checks for it are not clear. Critical deprecations:
+      {{ elasticsearch_compat_critical | join(' | ') | default('none', true) }}.
+      System features: {{ elasticsearch_compat_state.results[3].json.migration_status }}.
+      Resolve them with Kibana's Upgrade Assistant (Stack Management), or
+      GET _migration/deprecations and POST _migration/system_features.
+    quiet: true
+  run_once: true
+  when: elasticsearch_compat_major_upgrade | bool
+
+- name: "ALL | Ask Kibana's Upgrade Assistant whether the stack is ready for a major upgrade"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_stack_kibana_url }}/api/upgrade_assistant/status"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+  become: true
+  register: elasticsearch_compat_kibana
+  check_mode: false
+  run_once: true
+  no_log: "{{ elasticsearch_no_log | bool }}"
+  when:
+    - elasticsearch_compat_major_upgrade | bool
+    - elasticsearch_stack_kibana_url | length > 0
+
+- name: "ALL | Ensure Kibana's Upgrade Assistant says the stack is ready"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_compat_kibana.json.readyForUpgrade | bool
+    fail_msg: >-
+      Kibana's Upgrade Assistant reports the stack is not ready for
+      Elasticsearch {{ elasticsearch_version_major }}: {{ elasticsearch_compat_kibana.json.details | default('') }}
+    quiet: true
+  run_once: true
+  when:
+    - elasticsearch_compat_major_upgrade | bool
+    - elasticsearch_stack_kibana_url | length > 0
+
+# Kept on every node of the play, and on localhost for the plays that upgrade
+# the other components, which refuse to start without it.
+- name: "ALL | Record that this cluster passed the compatibility check"
+  ansible.builtin.set_fact:
+    elasticsearch_upgrade_compatibility_passed: true
+  run_once: true
+
+- name: "ALL | Record the passed compatibility check for the other components' upgrades"
+  ansible.builtin.set_fact:
+    elasticsearch_upgrade_compatibility_passed: true
+  delegate_to: localhost
+  delegate_facts: true
+  run_once: true

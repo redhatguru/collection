@@ -1,0 +1,18 @@
+---
+# Past the hold when the pin moves, so the hold never has to be lifted and a
+# failed apt cannot leave the package open to unattended-upgrades.
+- name: "DEBIAN | Ensure Kibana is installed at the pinned release"
+  ansible.builtin.apt:
+    name: "{{ kibana_package_spec }}"
+    state: present
+    allow_change_held_packages: true
+    update_cache: true
+    cache_valid_time: 3600
+  become: true
+  notify: "ALL | Restart Kibana so it runs the current release, configuration and certificates"
+
+- name: "DEBIAN | Ensure the Kibana package is {{ 'held at its installed release' if kibana_package_hold | bool else 'not held' }}"
+  ansible.builtin.dpkg_selections:
+    name: "{{ kibana_package_name }}"
+    selection: "{{ 'hold' if kibana_package_hold | bool else 'install' }}"
+  become: true

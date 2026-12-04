@@ -1,0 +1,129 @@
+---
+# Nothing here changes the host, except to give Ansible on Ubuntu the library
+# it reads the installed packages with.
+
+- name: "ALL | Ensure the role's variables are complete and valid"
+  ansible.builtin.import_tasks: preflight-variables.yml
+
+- name: "ALL | Ensure the operating system is one this role supports"
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['os_family'] in elastic_agent_supported_os_families
+      - ansible_facts['distribution'] in elastic_agent_supported_releases
+      - ansible_facts['distribution_major_version'] in elastic_agent_supported_releases[ansible_facts['distribution']]
+    fail_msg: >-
+      {{ inventory_hostname }} runs {{ ansible_facts['distribution'] }}
+      {{ ansible_facts['distribution_version'] }}. This role supports Ubuntu
+      24.04 and 26.04, and RHEL, Rocky Linux and AlmaLinux 9 and 10.
+    quiet: true
+
+- name: "RHEL | Collect the versions of the packages installed on this host"
+  ansible.builtin.package_facts:
+    manager: rpm
+  when: ansible_facts['os_family'] == 'RedHat'
+
+# Ubuntu Server ships it; a minimal installation or a container image does
+# not, and package_facts cannot tell what is installed without it.
+- name: "DEBIAN | Ensure Ansible can read which packages are installed"
+  ansible.builtin.apt:
+    name: python3-apt
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  become: true
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: "DEBIAN | Collect the versions of the packages installed on this host"
+  ansible.builtin.package_facts:
+    manager: apt
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: "ALL | Record the release this host started the run with"
+  ansible.builtin.set_fact:
+    elastic_agent_version_before: "{{ elastic_agent_installed_version }}"
+
+- name: "ALL | Ensure the requested release is not a downgrade"
+  ansible.builtin.assert:
+    that:
+      - elastic_agent_version is version(elastic_agent_installed_version, '>=')
+    fail_msg: >-
+      {{ inventory_hostname }} runs Elastic Agent
+      {{ elastic_agent_installed_version }} and elastic_agent_version asks for
+      {{ elastic_agent_version }}. The role only moves forward.
+    quiet: true
+  when: elastic_agent_installed_version | length > 0
+
+- name: "ALL | Ensure a normal run does not upgrade the agent"
+  ansible.builtin.assert:
+    that:
+      - elastic_agent_installed_version | length == 0 or elastic_agent_installed_version == elastic_agent_version
+    fail_msg: >-
+      {{ inventory_hostname }} runs Elastic Agent
+      {{ elastic_agent_installed_version }} and elastic_agent_version asks for
+      {{ elastic_agent_version }}. Upgrades go through
+      playbooks/elastic-upgrade.yml with elastic_upgrade_enabled=true, after
+      Fleet Server. Until then, set elastic_agent_version back to
+      {{ elastic_agent_installed_version }}.
+    quiet: true
+  when: not elastic_agent_upgrading | default(false) | bool
+
+- name: "ALL | Read the CA certificate the agent will trust"
+  ansible.builtin.include_tasks: ca-read.yml
+  when: elastic_agent_elasticsearch_ca_source != 'system'
+
+# The CA goes into the certificate directory the agent will use anyway; the
+# directory exists before the package, which only adds files next to it.
+- name: "ALL | Ensure the agent's certificate directory exists and only root can read it"
+  ansible.builtin.file:
+    path: "{{ elastic_agent_certs_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  become: true
+
+- name: "ALL | Ensure the agent trusts the CA of the Fleet Server and Kibana"
+  ansible.builtin.copy:
+    content: "{{ elastic_agent_elasticsearch_ca_pem }}"
+    dest: "{{ elastic_agent_ca_certificate }}"
+    owner: root
+    group: root
+    mode: "0644"
+  become: true
+  when: elastic_agent_elasticsearch_ca_source != 'system'
+
+- name: "ALL | Ask Kibana for its release and Fleet for the Fleet Server agents"
+  ansible.builtin.uri:
+    url: "{{ elastic_agent_kibana_api_url }}/{{ item }}"
+    headers: "{{ elastic_agent_kibana_headers }}"
+    url_username: "{{ elastic_agent_kibana_username }}"
+    url_password: "{{ elastic_agent_kibana_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elastic_agent_api_ca_path }}"
+  become: true
+  register: elastic_agent_preflight_fleet
+  check_mode: false
+  no_log: "{{ elastic_agent_no_log | bool }}"
+  loop:
+    - api/status
+    - "api/fleet/agents?perPage=1000&kuery={{ ('policy_id:\"' ~ elastic_agent_fleet_server_policy_id ~ '\"') | urlencode }}"
+
+# Elastic: Fleet Server at the same or a later release than the agents that
+# enroll with it, and Kibana, whose Fleet manages them, as well.
+- name: "ALL | Ensure a Fleet Server is online and the agent is not newer than it or Kibana"
+  ansible.builtin.assert:
+    that:
+      - elastic_agent_fleet_server_versions | length > 0
+      - elastic_agent_version is version(elastic_agent_fleet_server_versions | community.general.version_sort | first, '<=')
+      - elastic_agent_version is version(elastic_agent_preflight_fleet.results[0].json.version.number, '<=')
+    fail_msg: >-
+      Kibana runs {{ elastic_agent_preflight_fleet.results[0].json.version.number }},
+      the online Fleet Servers run
+      {{ elastic_agent_fleet_server_versions | join(', ') | default('nothing — none is online', true) }},
+      and elastic_agent_version asks for {{ elastic_agent_version }}. An agent
+      needs an online Fleet Server, and may not be newer than it or Kibana.
+    quiet: true
+  vars:
+    elastic_agent_fleet_server_versions: >-
+      {{ elastic_agent_preflight_fleet.results[1].json['items']
+         | selectattr('status', 'equalto', 'online') | map(attribute='agent.version') | unique | list }}

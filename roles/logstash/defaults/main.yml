@@ -1,0 +1,176 @@
+---
+# defaults file for logstash
+#
+# Everything in here is meant to be overridden from inventory, group_vars or
+# host_vars. Values the role derives itself live in vars/ instead.
+#
+# Defaults that read an `elastic_*` variable first take the Elastic Stack's
+# central settings (see docs/elastic-stack.md). With no Elasticsearch settings
+# at all, the role finds the cluster in the inventory: the hosts of the
+# elasticsearch_cluster group and the CA on its first master-eligible node.
+
+# --------------------------------------------------------------------------
+# Release
+# --------------------------------------------------------------------------
+
+# The exact release, e.g. "9.5.7". Logstash has to run the same major release
+# as Elasticsearch and may not be newer: the role checks the cluster first.
+logstash_version: "{{ elastic_version | default('9.5.7') }}"
+
+logstash_package_hold: true
+
+# Guard on tasks/upgrade.yml. A normal run never upgrades.
+logstash_upgrade_enabled: "{{ elastic_upgrade_enabled | default(false) }}"
+
+logstash_repository_key_url: "https://artifacts.elastic.co/GPG-KEY-elasticsearch"
+logstash_apt_repository_url: "https://artifacts.elastic.co/packages/{{ logstash_version_major }}.x/apt"
+logstash_yum_repository_url: "https://artifacts.elastic.co/packages/{{ logstash_version_major }}.x/yum"
+
+# --------------------------------------------------------------------------
+# Logstash itself
+# --------------------------------------------------------------------------
+
+logstash_node_name: "{{ inventory_hostname }}"
+
+# The JVM heap. Elastic recommends between 4 and 8 GB for production and the
+# same value for both ends.
+logstash_heap_size: "1g"
+
+# The monitoring API, which the role's checks use. Loopback only: it has no
+# authentication of its own.
+logstash_api_host: "127.0.0.1"
+logstash_api_port: 9600
+
+# Anything else logstash.yml accepts:
+#   logstash_settings:
+#     pipeline.ecs_compatibility: v8
+#     queue.type: persisted
+logstash_settings: {}
+
+# Plugins to install or remove with logstash-plugin. A plain string installs.
+#   logstash_plugins:
+#     - logstash-filter-translate
+#     - name: logstash-input-jdbc
+#       state: absent
+logstash_plugins: []
+
+# --------------------------------------------------------------------------
+# Inputs: switch the ready-made pipelines on or off
+# --------------------------------------------------------------------------
+
+# A pipeline that takes events from Elastic Agent (Fleet's Logstash output)
+# and from Beats, on logstash_beats_port, and writes them to the cluster.
+# Switching it off removes the pipeline and closes the port.
+logstash_beats_enabled: true
+logstash_beats_port: 5044
+
+# TLS on that input, with the certificate the elasticsearch role issued for
+# this host (or your own, see TLS below). Agents and Beats then need the CA.
+logstash_beats_ssl_enabled: true
+
+# Whether senders have to present a client certificate from the CA: "none",
+# "optional" or "required".
+logstash_beats_ssl_client_authentication: "none"
+
+# A pipeline that takes syslog over TCP and UDP on logstash_syslog_port and
+# writes it to the cluster. Off by default. Logstash runs as an unprivileged
+# user, so the port has to be above 1023: point devices at it, or forward
+# 514 to it. Switching it off removes the pipeline and closes the port.
+logstash_syslog_enabled: false
+logstash_syslog_port: 5514
+
+# --------------------------------------------------------------------------
+# Your own pipelines
+# --------------------------------------------------------------------------
+
+# Pipelines next to the ready-made ones above. Each pipeline is one file in
+# /etc/logstash/conf.d and one entry in pipelines.yml. Every file is checked
+# with `logstash --config.test_and_exit` before it is written, so a broken
+# pipeline never reaches the running Logstash. A pipeline taken out of this
+# list is left alone; one with `state: absent` is removed. The ids
+# elastic-agent and syslog belong to the ready-made pipelines.
+#
+#   id          the pipeline's id (required)
+#   config      the pipeline itself; Jinja is rendered, so
+#               {{ logstash_elasticsearch_output }} is the role's ready-made
+#               output to the cluster
+#   workers, batch_size, batch_delay, queue_type
+#               the pipeline.* settings of the same name (optional)
+#   settings    any other pipelines.yml setting for this pipeline (optional)
+#   state       present (default) or absent
+#
+#   logstash_pipelines:
+#     - id: nginx
+#       config: |
+#         input { file { path => "/var/log/nginx/access.log" } }
+#         output {
+#           {{ logstash_elasticsearch_output | indent(2) }}
+#         }
+logstash_pipelines: []
+
+# --------------------------------------------------------------------------
+# Elasticsearch
+# --------------------------------------------------------------------------
+
+logstash_elasticsearch_group: "{{ elastic_elasticsearch_group | default('elasticsearch_cluster') }}"
+
+# The Elasticsearch URLs pipelines write to. Empty: every node of the
+# inventory's cluster that is not a dedicated master.
+logstash_elasticsearch_hosts: "{{ elastic_elasticsearch_hosts | default([]) }}"
+
+# A dedicated user with the logstash_writer role, which the elasticsearch role
+# creates. Never a superuser. The password goes into the Logstash keystore as
+# LOGSTASH_ELASTICSEARCH_PASSWORD, and pipelines refer to it as
+# ${LOGSTASH_ELASTICSEARCH_PASSWORD}.
+logstash_elasticsearch_username: "logstash_internal"
+logstash_elasticsearch_password: "ChangeMe123!"
+
+logstash_ca_host: "{{ elastic_ca_host | default(logstash_elasticsearch_master_hosts | first | default(''), true) }}"
+logstash_ca_dir: "{{ elastic_ca_dir | default('/etc/elastic-ca') }}"
+
+# The CA Logstash trusts for Elasticsearch, as a file on the control node.
+# Empty: the CA from logstash_ca_host, or the system's trust store.
+logstash_elasticsearch_ca_certificate_file: "{{ elastic_ca_certificate_file | default('') }}"
+
+logstash_no_log: "{{ elastic_no_log | default(true) }}"
+
+# --------------------------------------------------------------------------
+# TLS
+# --------------------------------------------------------------------------
+
+# For the Elastic Agent and Beats input. "internal-ca": the certificate the
+# elasticsearch role issued for this host, copied from the CA host's store;
+# "file": your own, from the control node.
+logstash_tls_certificate_source: "{{ elastic_tls_certificate_source | default('internal-ca') }}"
+
+# The address senders reach this Logstash on, and more names for its
+# certificate. Read by the elasticsearch role when it issues the certificate,
+# so set them in inventory.
+logstash_publish_host: "{{ ansible_host | default(inventory_hostname) }}"
+logstash_tls_extra_sans: []
+
+logstash_tls_certificate_file: ""
+logstash_tls_key_file: ""
+logstash_tls_ca_certificate_file: ""
+
+# --------------------------------------------------------------------------
+# Firewall
+# --------------------------------------------------------------------------
+
+logstash_firewall_enabled: true
+
+# The ports of your own pipelines' inputs. The ready-made inputs open and
+# close their own ports. Nothing else is opened.
+#   logstash_firewall_ports:
+#     - port: 5045
+#       proto: tcp
+logstash_firewall_ports: []
+logstash_firewall_sources:
+  - "0.0.0.0/0"
+
+# --------------------------------------------------------------------------
+# Validation
+# --------------------------------------------------------------------------
+
+logstash_validate_retries: 36
+logstash_validate_delay: 5

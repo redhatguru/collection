@@ -1,0 +1,29 @@
+---
+galaxy_info:
+  role_name: fleetserver
+  namespace: redhatguru
+  author: redhatguru
+  description: >-
+    Installs Elastic Agent from Elastic's own repository at a pinned release
+    and holds it there, sets Fleet up in Kibana through its API — the Fleet
+    Server URLs, the Elasticsearch output with its CA, and the Fleet Server
+    policy — and enrolls the agent as a Fleet Server with a service account
+    token that never appears in any output. Proves Fleet sees it online.
+  license: GPL-2.0-or-later
+  min_ansible_version: "2.15"
+  platforms:
+    - name: EL
+      versions:
+        - "9"
+        - "10"
+    - name: Ubuntu
+      versions:
+        - noble
+        - resolute
+  galaxy_tags:
+    - fleet
+    - elastic
+    - elk
+    - agent
+
+dependencies: []

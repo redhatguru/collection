@@ -1,0 +1,75 @@
+---
+- name: "ALL | Render logstash.yml and pipelines.yml for validation"
+  ansible.builtin.include_tasks: config-render.yml
+
+- name: "ALL | Ensure logstash.yml matches the role's variables"
+  ansible.builtin.template:
+    src: logstash.yml.j2
+    dest: "{{ logstash_conf_dir }}/logstash.yml"
+    owner: root
+    group: logstash
+    mode: "0640"
+  become: true
+  notify: "ALL | Restart Logstash so it runs the current release, configuration and pipelines"
+
+- name: "ALL | Ensure the JVM heap is the size the variables give"
+  ansible.builtin.lineinfile:
+    path: "{{ logstash_conf_dir }}/jvm.options"
+    regexp: "^{{ item }}"
+    line: "{{ item }}{{ logstash_heap_size }}"
+  become: true
+  loop:
+    - "-Xms"
+    - "-Xmx"
+  notify: "ALL | Restart Logstash so it runs the current release, configuration and pipelines"
+
+- name: "ALL | Ensure Logstash's own temporary directory and the directories pipelines are checked in exist"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: logstash
+    group: logstash
+    mode: "0750"
+  become: true
+  loop:
+    - "{{ logstash_tmp_dir }}"
+    - "{{ logstash_validate_data_dir }}"
+    - "{{ logstash_validate_data_dir }}/pipelines"
+    - "{{ logstash_validate_data_dir }}/data"
+    - "{{ logstash_validate_data_dir }}/logs"
+    - "{{ logstash_validate_data_dir }}/tmp"
+
+- name: "ALL | Ensure the JVM uses Logstash's own temporary directory"
+  ansible.builtin.lineinfile:
+    path: "{{ logstash_conf_dir }}/jvm.options"
+    regexp: '^-Djava\.io\.tmpdir='
+    line: "-Djava.io.tmpdir={{ logstash_tmp_dir }}"
+  become: true
+  notify: "ALL | Restart Logstash so it runs the current release, configuration and pipelines"
+
+- name: "ALL | Ensure every pipeline is valid and in place"
+  ansible.builtin.include_tasks: pipeline.yml
+  loop: "{{ logstash_pipelines_present }}"
+  loop_control:
+    loop_var: logstash_pipeline
+    label: "{{ logstash_pipeline.id }}"
+
+- name: "ALL | Ensure the pipelines asked to be removed are gone"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  become: true
+  loop: >-
+    {{ logstash_pipelines_absent | map(attribute='id') | map('regex_replace', '^(.*)$', logstash_pipeline_dir ~ '/\1.conf') | list
+       + logstash_pipelines_absent | map(attribute='id') | map('regex_replace', '^(.*)$', logstash_validate_data_dir ~ '/pipelines/\1.conf') | list }}
+  notify: "ALL | Restart Logstash so it runs the current release, configuration and pipelines"
+
+- name: "ALL | Ensure pipelines.yml lists exactly the pipelines that are present"
+  ansible.builtin.template:
+    src: pipelines.yml.j2
+    dest: "{{ logstash_conf_dir }}/pipelines.yml"
+    owner: root
+    group: logstash
+    mode: "0640"
+  become: true
+  notify: "ALL | Restart Logstash so it runs the current release, configuration and pipelines"

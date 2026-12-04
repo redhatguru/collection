@@ -1,0 +1,29 @@
+---
+galaxy_info:
+  role_name: elastic_agent
+  namespace: redhatguru
+  author: redhatguru
+  description: >-
+    Installs Elastic Agent from Elastic's own repository at a pinned release
+    and holds it there, and enrolls it into Fleet through the Fleet Server set up
+    by the fleetserver role, with an agent policy it creates when needed. Checks
+    an online Fleet Server is at least as new before installing, and proves Fleet
+    sees the agent online.
+  license: GPL-2.0-or-later
+  min_ansible_version: "2.15"
+  platforms:
+    - name: EL
+      versions:
+        - "9"
+        - "10"
+    - name: Ubuntu
+      versions:
+        - noble
+        - resolute
+  galaxy_tags:
+    - fleet
+    - elastic
+    - elk
+    - agent
+
+dependencies: []

@@ -1,0 +1,16 @@
+---
+# Installs Kibana on every host of the kibana group, after Elasticsearch: the role checks the cluster's release first.
+#
+#   ansible-playbook -i inventories/lab-elastic/hosts.yml playbooks/kibana.yml
+#
+# Variables come from inventory, see inventories/lab-elastic. become is set
+# per task inside the role.
+- name: Install and configure Kibana
+  hosts: kibana
+  gather_facts: true
+
+  tasks:
+    # Imported so that --tags reaches the tasks inside it.
+    - name: "ALL | Ensure Kibana is installed, connected to the cluster and available"
+      ansible.builtin.import_role:
+        name: redhatguru.general.kibana

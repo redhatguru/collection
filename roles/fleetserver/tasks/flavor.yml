@@ -1,0 +1,50 @@
+---
+# Since 9.0, Elastic Agent comes in flavors, and the package installs the
+# "basic" one unless told otherwise. Basic leaves out fleet-server, so a
+# Fleet Server on it fails with "input not supported". The package reads
+# ELASTIC_AGENT_FLAVOR when it is first installed, writes it to the flavor
+# file, and removes every component the flavor does not include; an upgrade
+# keeps the file. An agent that was installed as basic is put right by
+# setting the file and reinstalling the package, which brings the components
+# back and keeps the ones the servers flavor includes.
+# <https://www.elastic.co/docs/reference/fleet/install-elastic-agents>
+
+- name: "ALL | Read which flavor of Elastic Agent is installed"
+  ansible.builtin.slurp:
+    src: "{{ fleetserver_flavor_file }}"
+  become: true
+  register: fleetserver_flavor_read
+  failed_when: false
+
+- name: "ALL | Ensure Elastic Agent is the servers flavor, which includes Fleet Server"
+  when: (fleetserver_flavor_read.content | default('') | b64decode | trim) != 'servers'
+  block:
+    - name: "ALL | Ensure the flavor file asks for the servers flavor"
+      ansible.builtin.copy:
+        content: "servers\n"
+        dest: "{{ fleetserver_flavor_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+      become: true
+
+    - name: "DEBIAN | Reinstall Elastic Agent so the servers flavor's components are in place"
+      ansible.builtin.command:
+        argv: [apt-get, install, --reinstall, --yes, --allow-change-held-packages, "{{ fleetserver_package_spec }}"]
+      environment:
+        ELASTIC_AGENT_FLAVOR: servers
+        DEBIAN_FRONTEND: noninteractive
+      become: true
+      changed_when: true
+      when: ansible_facts['os_family'] == 'Debian'
+      notify: "ALL | Restart Elastic Agent so Fleet Server runs the current release and certificates"
+
+    - name: "RHEL | Reinstall Elastic Agent so the servers flavor's components are in place"
+      ansible.builtin.command:
+        argv: [dnf, reinstall, --assumeyes, --disableplugin=versionlock, "{{ fleetserver_package_spec }}"]
+      environment:
+        ELASTIC_AGENT_FLAVOR: servers
+      become: true
+      changed_when: true
+      when: ansible_facts['os_family'] == 'RedHat'
+      notify: "ALL | Restart Elastic Agent so Fleet Server runs the current release and certificates"

@@ -1,0 +1,135 @@
+---
+# Checks the node and the cluster from the outside, the way a client would:
+# nothing here asks the role what it did.
+
+- name: "ALL | Ask this node which release it runs and which roles it has"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_api_url }}/_nodes/_local?filter_path=nodes.*.name,nodes.*.version,nodes.*.roles"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+  become: true
+  register: elasticsearch_validate_node
+  check_mode: false
+  no_log: "{{ elasticsearch_no_log | bool }}"
+
+# Catches a package that was replaced while the old node kept running, which
+# looks healthy from every other angle.
+- name: "ALL | Ensure the node runs the pinned release with the roles the inventory gives it"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_validate_node_info.name == elasticsearch_node_name
+      - elasticsearch_validate_node_info.version == elasticsearch_version
+      - elasticsearch_validate_node_info.roles | sort == elasticsearch_node_roles | sort
+    fail_msg: >-
+      {{ inventory_hostname }} reports node {{ elasticsearch_validate_node_info.name }}
+      running {{ elasticsearch_validate_node_info.version }} with roles
+      {{ elasticsearch_validate_node_info.roles | join(', ') | default('none', true) }}; the
+      variables ask for {{ elasticsearch_node_name }} running
+      {{ elasticsearch_version }} with roles
+      {{ elasticsearch_node_roles | join(', ') | default('none', true) }}.
+    quiet: true
+  vars:
+    elasticsearch_validate_node_info: "{{ elasticsearch_validate_node.json.nodes.values() | first }}"
+
+# The API on the publish address, verified against the CA alone: proves the
+# certificate carries that address and chains to the CA every client trusts.
+- name: "ALL | Ensure the API on the publish address presents a certificate the CA vouches for"
+  ansible.builtin.uri:
+    url: "https://{{ elasticsearch_publish_host }}:{{ elasticsearch_http_port }}/"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+    validate_certs: true
+  become: true
+  register: elasticsearch_validate_tls
+  check_mode: false
+  no_log: "{{ elasticsearch_no_log | bool }}"
+
+- name: "ALL | Ensure the API refuses a request without credentials"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_api_url }}/"
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+    status_code: 401
+  become: true
+  check_mode: false
+
+- name: "ALL | Read the node certificate's details"
+  community.crypto.x509_certificate_info:
+    path: "{{ elasticsearch_node_certificate }}"
+  become: true
+  register: elasticsearch_validate_certificate
+
+- name: "ALL | Read the CA certificate's details"
+  community.crypto.x509_certificate_info:
+    path: "{{ elasticsearch_ca_certificate }}"
+  become: true
+  register: elasticsearch_validate_ca
+
+- name: "ALL | Ensure the node certificate is issued by the CA and valid for client and server use"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_validate_certificate.issuer == elasticsearch_validate_ca.subject
+      - not elasticsearch_validate_certificate.expired
+      - "'TLS Web Server Authentication' in elasticsearch_validate_certificate.extended_key_usage"
+      - "'TLS Web Client Authentication' in elasticsearch_validate_certificate.extended_key_usage"
+    fail_msg: >-
+      The certificate in {{ elasticsearch_node_certificate }} is not one the
+      CA in {{ elasticsearch_ca_certificate }} issued for both server and
+      client use, or it has expired. Transport TLS needs both.
+    quiet: true
+  when: elasticsearch_tls_certificate_source == 'internal-ca'
+
+- name: "ALL | Read the cluster's health, nodes and shard allocation"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_api_url }}/{{ item }}"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+  become: true
+  register: elasticsearch_validate_cluster
+  check_mode: false
+  no_log: "{{ elasticsearch_no_log | bool }}"
+  loop:
+    - _cluster/health
+    - _cat/nodes?h=name,version,master&format=json
+    - _cluster/settings?filter_path=persistent.cluster.routing.allocation.enable
+
+- name: "ALL | Ensure the cluster is healthy, complete and allocating every shard"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_validate_health.cluster_name == elasticsearch_cluster_name
+      - elasticsearch_health_rank[elasticsearch_validate_health.status] >= elasticsearch_health_rank[elasticsearch_validate_health_status]
+      - elasticsearch_validate_health.unassigned_shards == 0 or elasticsearch_validate_health_status != 'green'
+      - elasticsearch_validate_expected_nodes | difference(elasticsearch_validate_nodes | map(attribute='name') | list) | length == 0
+      - elasticsearch_validate_nodes | selectattr('master', 'equalto', '*') | list | length == 1
+      - elasticsearch_validate_nodes | map(attribute='version') | unique | list == [elasticsearch_version]
+      - elasticsearch_validate_allocation | length == 0
+    fail_msg: >-
+      Cluster {{ elasticsearch_validate_health.cluster_name }} is
+      {{ elasticsearch_validate_health.status }} with
+      {{ elasticsearch_validate_health.unassigned_shards }} unassigned shards
+      (the run has to end {{ elasticsearch_validate_health_status }}). Nodes:
+      {{ elasticsearch_validate_nodes | map(attribute='name') | join(', ') }};
+      expected at least {{ elasticsearch_validate_expected_nodes | join(', ') }},
+      all on {{ elasticsearch_version }}, with one elected master. Shard
+      allocation is {{ elasticsearch_validate_allocation | to_json }}, where
+      nothing set means every shard may be allocated.
+    quiet: true
+  vars:
+    elasticsearch_validate_health: "{{ elasticsearch_validate_cluster.results[0].json }}"
+    elasticsearch_validate_nodes: "{{ elasticsearch_validate_cluster.results[1].json }}"
+    elasticsearch_validate_allocation: "{{ elasticsearch_validate_cluster.results[2].json }}"
+    elasticsearch_validate_expected_nodes: >-
+      {{ elasticsearch_cluster_node_names | zip(elasticsearch_cluster_hosts)
+         | selectattr('1', 'in', ansible_play_hosts) | map('first') | list }}
+
+- name: "ALL | Record what the checks found, for the report"
+  ansible.builtin.set_fact:
+    elasticsearch_validated: true
+    elasticsearch_validate_cluster_health: "{{ elasticsearch_validate_cluster.results[0].json.status }}"
+    elasticsearch_validate_cluster_nodes: "{{ elasticsearch_validate_cluster.results[1].json | length }}"
+    elasticsearch_validate_cluster_shards: "{{ elasticsearch_validate_cluster.results[0].json.active_shards }}"

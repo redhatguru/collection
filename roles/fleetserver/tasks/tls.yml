@@ -1,0 +1,111 @@
+---
+# The certificate this host serves HTTPS with. The elasticsearch role is the
+# stack's certificate authority: with "internal-ca", it has issued this host's
+# key and certificate into the CA host's store, and this role only copies them
+# here. With "file", they come from the control node instead.
+
+- name: "ALL | Ensure the certificate directory exists and only root can read it"
+  ansible.builtin.file:
+    path: "{{ fleetserver_certs_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  become: true
+
+- name: "ALL | Ensure Fleet Server trusts the CA of the Elasticsearch cluster"
+  ansible.builtin.copy:
+    content: "{{ fleetserver_elasticsearch_ca_pem }}"
+    dest: "{{ fleetserver_elasticsearch_ca_certificate }}"
+    owner: root
+    group: root
+    mode: "0644"
+  become: true
+  when: fleetserver_elasticsearch_ca_source != 'system'
+  notify: "ALL | Restart Elastic Agent so Fleet Server runs the current release and certificates"
+
+- name: "ALL | Ensure Fleet Server has the certificate the elasticsearch role issued for it"
+  when: fleetserver_tls_certificate_source == 'internal-ca'
+  block:
+    - name: "ALL | Check that the CA host's store has a certificate for this host"
+      ansible.builtin.stat:
+        path: "{{ fleetserver_ca_dir }}/issued/{{ inventory_hostname }}/fleetserver.crt"
+      become: true
+      delegate_to: "{{ fleetserver_ca_host }}"
+      register: fleetserver_issued_state
+
+    - name: "ALL | Ensure the elasticsearch role has issued a certificate for this host"
+      ansible.builtin.assert:
+        that:
+          - fleetserver_issued_state.stat.exists
+        fail_msg: >-
+          {{ fleetserver_ca_host }} has no fleetserver certificate for
+          {{ inventory_hostname }}. The elasticsearch role issues one for
+          every host of the fleet_server group: run playbooks/elasticsearch.yml
+          (--tags tls is enough) after adding this host to the inventory, or
+          set fleetserver_tls_certificate_source to 'file'.
+        quiet: true
+
+    - name: "ALL | Read this host's files from the CA host's store"
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      become: true
+      delegate_to: "{{ fleetserver_ca_host }}"
+      register: fleetserver_issued_files
+      no_log: "{{ fleetserver_no_log | bool }}"
+      loop:
+        - "{{ fleetserver_ca_certificate_path }}"
+        - "{{ fleetserver_ca_dir }}/issued/{{ inventory_hostname }}/fleetserver.crt"
+        - "{{ fleetserver_ca_dir }}/issued/{{ inventory_hostname }}/fleetserver.key"
+
+    - name: "ALL | Ensure this host has the CA, its certificate and its key"
+      ansible.builtin.copy:
+        content: "{{ item.0.content | b64decode }}"
+        dest: "{{ item.1.dest }}"
+        owner: root
+        group: root
+        mode: "{{ item.1.mode }}"
+      become: true
+      loop: >-
+        {{ fleetserver_issued_files.results | zip([
+             {'dest': fleetserver_server_ca_certificate, 'mode': '0644'},
+             {'dest': fleetserver_certificate, 'mode': '0644'},
+             {'dest': fleetserver_key, 'mode': '0600'}]) | list }}
+      loop_control:
+        label: "{{ item.1.dest }}"
+      no_log: "{{ fleetserver_no_log | bool }}"
+      notify: "ALL | Restart Elastic Agent so Fleet Server runs the current release and certificates"
+
+- name: "ALL | Ensure Fleet Server uses the certificate supplied for it"
+  when: fleetserver_tls_certificate_source == 'file'
+  block:
+    - name: "ALL | Ensure the supplied certificate is in place"
+      ansible.builtin.copy:
+        src: "{{ fleetserver_tls_certificate_file }}"
+        dest: "{{ fleetserver_certificate }}"
+        owner: root
+        group: root
+        mode: "0644"
+      become: true
+      notify: "ALL | Restart Elastic Agent so Fleet Server runs the current release and certificates"
+
+    - name: "ALL | Ensure the CA of the supplied certificate is in place"
+      ansible.builtin.copy:
+        src: "{{ fleetserver_tls_ca_certificate_file }}"
+        dest: "{{ fleetserver_server_ca_certificate }}"
+        owner: root
+        group: root
+        mode: "0644"
+      become: true
+      when: fleetserver_tls_ca_certificate_file | length > 0
+
+    - name: "ALL | Ensure the supplied key is in place"
+      ansible.builtin.copy:
+        src: "{{ fleetserver_tls_key_file }}"
+        dest: "{{ fleetserver_key }}"
+        owner: root
+        group: root
+        mode: "0600"
+      become: true
+      no_log: "{{ fleetserver_no_log | bool }}"
+      notify: "ALL | Restart Elastic Agent so Fleet Server runs the current release and certificates"

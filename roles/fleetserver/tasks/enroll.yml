@@ -1,0 +1,71 @@
+---
+# Enrolls the agent as a Fleet Server, the way Elastic documents it for an
+# agent installed from a DEB or RPM package: `elastic-agent enroll` with the
+# --fleet-server-* options. The service token is passed as a file, so it never
+# appears on a command line, in the process list or in Ansible's output.
+# <https://www.elastic.co/docs/reference/fleet/agent-command-reference>
+
+# Whether the agent is enrolled is asked of the agent itself: an enrollment
+# that failed half-way leaves its encrypted Fleet configuration behind without
+# an agent id, and an agent installed before, standalone, says it is not
+# enrolled into Fleet.
+- name: "ALL | Ensure Elastic Agent runs, so it can say whether it is enrolled"
+  ansible.builtin.systemd_service:
+    name: "{{ fleetserver_service_name }}"
+    state: started
+    enabled: true
+    daemon_reload: true
+  become: true
+
+- name: "ALL | Ask the agent whether it is enrolled"
+  ansible.builtin.command:
+    argv: ["{{ fleetserver_agent_binary }}", status, --output, json]
+  become: true
+  register: fleetserver_enrolled_state
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  until: fleetserver_enrolled_state.rc == 0
+  retries: 12
+  delay: 5
+
+# A standalone agent has an id too, so the id alone does not say the agent
+# is enrolled: it also has to stop saying it is not.
+- name: "ALL | Decide whether the agent has to enroll"
+  ansible.builtin.set_fact:
+    fleetserver_enroll_needed: >-
+      {{ fleetserver_agent_status.info.id | default('') | length == 0
+         or fleetserver_agent_status.FleetMessage | default('Not enrolled') is search('[Nn]ot enrolled')
+         or fleetserver_force_enroll | bool
+         or fleetserver_service_token_needed | bool }}
+  vars:
+    fleetserver_agent_status: "{{ ((fleetserver_enrolled_state.stdout | default('', true)) or '{}') | from_json }}"
+
+- name: "ALL | Enroll the agent as a Fleet Server with the Fleet Server policy"
+  ansible.builtin.command:
+    argv: >-
+      {{ [fleetserver_agent_binary, 'enroll', '--force',
+          '--url=' ~ fleetserver_url,
+          '--certificate-authorities=' ~ fleetserver_ca_certificate,
+          '--fleet-server-es=' ~ fleetserver_elasticsearch_urls | first,
+          '--fleet-server-service-token-path=' ~ fleetserver_service_token_file,
+          '--fleet-server-policy=' ~ fleetserver_policy_id,
+          '--fleet-server-host=0.0.0.0',
+          '--fleet-server-port=' ~ fleetserver_port,
+          '--fleet-server-cert=' ~ fleetserver_certificate,
+          '--fleet-server-cert-key=' ~ fleetserver_key]
+         + (['--fleet-server-es-ca=' ~ fleetserver_elasticsearch_ca_certificate]
+            if fleetserver_elasticsearch_ca_source != 'system' else []) }}
+  become: true
+  changed_when: true
+  when: fleetserver_enroll_needed | bool
+
+- name: "ALL | Ensure Elastic Agent is enabled and running as an enrolled Fleet Server"
+  ansible.builtin.systemd_service:
+    name: "{{ fleetserver_service_name }}"
+    state: started
+    enabled: true
+  become: true
+
+- name: "ALL | Apply any pending restart before Fleet Server is checked"
+  ansible.builtin.meta: flush_handlers

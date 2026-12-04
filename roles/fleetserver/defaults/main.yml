@@ -1,0 +1,140 @@
+---
+# defaults file for fleetserver
+#
+# Fleet Server is Elastic Agent running the fleet-server integration. This
+# role installs Elastic Agent, does Fleet's own setup in Kibana through its
+# API — the Fleet Server host, the Elasticsearch output and the Fleet Server
+# policy — and enrolls the agent as a Fleet Server. Ordinary agents that
+# enroll into this Fleet Server are the elastic_agent role's job.
+#
+# Defaults that read an `elastic_*` variable first take the Elastic Stack's
+# central settings (see docs/elastic-stack.md). With no settings at all, the
+# role finds Elasticsearch in the elasticsearch_cluster group of the inventory
+# and Kibana in the kibana group.
+
+# --------------------------------------------------------------------------
+# Release
+# --------------------------------------------------------------------------
+
+# The exact Elastic Agent release, e.g. "9.5.7". Fleet Server may not be newer
+# than Elasticsearch or Kibana: the role checks both before installing.
+fleetserver_version: "{{ elastic_version | default('9.5.7') }}"
+
+fleetserver_package_hold: true
+
+# Guard on tasks/upgrade.yml. A normal run never upgrades.
+fleetserver_upgrade_enabled: "{{ elastic_upgrade_enabled | default(false) }}"
+
+fleetserver_repository_key_url: "https://artifacts.elastic.co/GPG-KEY-elasticsearch"
+fleetserver_apt_repository_url: "https://artifacts.elastic.co/packages/{{ fleetserver_version_major }}.x/apt"
+fleetserver_yum_repository_url: "https://artifacts.elastic.co/packages/{{ fleetserver_version_major }}.x/yum"
+
+# --------------------------------------------------------------------------
+# Fleet Server
+# --------------------------------------------------------------------------
+
+# The inventory group of every Fleet Server host. Each one's URL goes into the
+# Fleet Server host entry in Kibana, which is how agents find them all.
+fleetserver_group: "{{ elastic_fleet_server_group | default('fleet_server') }}"
+
+fleetserver_port: 8220
+
+# The address agents reach this Fleet Server on. It ends up in the certificate
+# and in Fleet's list of Fleet Server URLs.
+fleetserver_publish_host: "{{ ansible_host | default(inventory_hostname) }}"
+
+# The Fleet Server URLs agents are told about. Empty: one per host in
+# fleetserver_group. Set it to a load balancer's URL when there is one.
+fleetserver_urls: []
+
+# The ids and names of what the role creates in Fleet. A different id is a
+# different object: change them only for a new installation.
+fleetserver_fleet_server_host_id: "ansible-fleet-server-hosts"
+fleetserver_fleet_server_host_name: "Fleet Server (managed by Ansible)"
+fleetserver_policy_id: "{{ elastic_fleet_server_policy_id | default('fleet-server-policy') }}"
+fleetserver_policy_name: "Fleet Server policy"
+fleetserver_policy_namespace: "default"
+
+# The Elasticsearch output every agent sends data to. Kibana creates this one
+# itself; the role points it at the cluster and gives it the CA.
+fleetserver_output_id: "fleet-default-output"
+
+# Enroll again even when the agent is enrolled already, e.g. after changing
+# the policy id. Off: a second enrollment of the same host leaves a stale
+# agent behind in Fleet.
+fleetserver_force_enroll: false
+
+# --------------------------------------------------------------------------
+# Elasticsearch and Kibana
+# --------------------------------------------------------------------------
+
+fleetserver_elasticsearch_group: "{{ elastic_elasticsearch_group | default('elasticsearch_cluster') }}"
+
+# The Elasticsearch URLs Fleet Server and every agent use. Empty: every node
+# of the inventory's cluster that is not a dedicated master.
+fleetserver_elasticsearch_hosts: "{{ elastic_elasticsearch_hosts | default([]) }}"
+
+fleetserver_kibana_group: "{{ elastic_kibana_group | default('kibana') }}"
+
+# Kibana's URL, for the Fleet API. Empty: the first host of fleetserver_kibana_group.
+fleetserver_kibana_url: "{{ elastic_kibana_url | default('') }}"
+
+# The account the role sets up Fleet and creates Fleet Server's service
+# account token with. It needs Fleet's "all" privilege in Kibana and the
+# manage_service_account cluster privilege, and is never written to this host.
+fleetserver_admin_username: "elastic"
+fleetserver_admin_password: "{{ elastic_superuser_password | default('ChangeMe123!') }}"
+
+fleetserver_service_token_name: "fleet-server-{{ inventory_hostname | regex_replace('[^A-Za-z0-9_-]', '-') }}"
+
+# --------------------------------------------------------------------------
+# TLS
+# --------------------------------------------------------------------------
+
+# Fleet Server serves HTTPS, always.
+#
+# "internal-ca": the certificate the elasticsearch role issued for this host,
+# copied from the CA host's store; "file": your own, from the paths below on
+# the control node.
+fleetserver_tls_certificate_source: "{{ elastic_tls_certificate_source | default('internal-ca') }}"
+
+fleetserver_ca_host: "{{ elastic_ca_host | default(fleetserver_elasticsearch_master_hosts | first | default(''), true) }}"
+fleetserver_ca_dir: "{{ elastic_ca_dir | default('/etc/elastic-ca') }}"
+
+# More names for the certificate, e.g. a load balancer's. Read by the
+# elasticsearch role when it issues it, so set it in inventory.
+fleetserver_tls_extra_sans: []
+
+# "file" source only. The CA certificate is the one that signed them: agents
+# are told to trust it.
+fleetserver_tls_certificate_file: ""
+fleetserver_tls_key_file: ""
+fleetserver_tls_ca_certificate_file: ""
+
+# The CA that Fleet Server and the agents trust for Elasticsearch and Kibana,
+# as a file on the control node. Empty: the CA from fleetserver_ca_host.
+fleetserver_elasticsearch_ca_certificate_file: "{{ elastic_ca_certificate_file | default('') }}"
+
+fleetserver_no_log: "{{ elastic_no_log | default(true) }}"
+
+# --------------------------------------------------------------------------
+# Firewall
+# --------------------------------------------------------------------------
+
+fleetserver_firewall_enabled: true
+
+# Who may reach Fleet Server: every Elastic Agent.
+fleetserver_firewall_sources:
+  - "0.0.0.0/0"
+
+# How long a Fleet API call may take. The first setup of Fleet and the first
+# policy install their integrations, which Kibana downloads from Elastic's
+# package registry first: that takes well over a minute on a new Kibana.
+fleetserver_fleet_api_timeout: 300
+
+# --------------------------------------------------------------------------
+# Validation
+# --------------------------------------------------------------------------
+
+fleetserver_validate_retries: 60
+fleetserver_validate_delay: 5

@@ -1,0 +1,30 @@
+---
+galaxy_info:
+  role_name: kibana
+  namespace: redhatguru
+  author: redhatguru
+  description: >-
+    Installs Kibana from Elastic's own repository at a pinned release and holds
+    it there, for the Elasticsearch cluster in the inventory or one given by
+    URL. Checks the cluster runs a compatible release first, serves HTTPS with a
+    certificate from the cluster's internal CA or your own, authenticates with
+    a service account token instead of a password, keeps its secrets in the
+    keystore, and proves Kibana is available after every run.
+  license: GPL-2.0-or-later
+  min_ansible_version: "2.15"
+  platforms:
+    - name: EL
+      versions:
+        - "9"
+        - "10"
+    - name: Ubuntu
+      versions:
+        - noble
+        - resolute
+  galaxy_tags:
+    - kibana
+    - elastic
+    - elk
+    - observability
+
+dependencies: []

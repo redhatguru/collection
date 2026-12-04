@@ -1,0 +1,111 @@
+---
+# The certificate this host serves HTTPS with. The elasticsearch role is the
+# stack's certificate authority: with "internal-ca", it has issued this host's
+# key and certificate into the CA host's store, and this role only copies them
+# here. With "file", they come from the control node instead.
+
+- name: "ALL | Ensure the certificate directory exists and only Kibana can read it"
+  ansible.builtin.file:
+    path: "{{ kibana_certs_dir }}"
+    state: directory
+    owner: root
+    group: kibana
+    mode: "0750"
+  become: true
+
+- name: "ALL | Ensure Kibana trusts the CA of the Elasticsearch cluster"
+  ansible.builtin.copy:
+    content: "{{ kibana_elasticsearch_ca_pem }}"
+    dest: "{{ kibana_elasticsearch_ca_certificate }}"
+    owner: root
+    group: kibana
+    mode: "0644"
+  become: true
+  when: kibana_elasticsearch_ca_source != 'system'
+  notify: "ALL | Restart Kibana so it runs the current release, configuration and certificates"
+
+- name: "ALL | Ensure Kibana has the certificate the elasticsearch role issued for it"
+  when: kibana_tls_certificate_source == 'internal-ca'
+  block:
+    - name: "ALL | Check that the CA host's store has a certificate for this host"
+      ansible.builtin.stat:
+        path: "{{ kibana_ca_dir }}/issued/{{ inventory_hostname }}/kibana.crt"
+      become: true
+      delegate_to: "{{ kibana_ca_host }}"
+      register: kibana_issued_state
+
+    - name: "ALL | Ensure the elasticsearch role has issued a certificate for this host"
+      ansible.builtin.assert:
+        that:
+          - kibana_issued_state.stat.exists
+        fail_msg: >-
+          {{ kibana_ca_host }} has no kibana certificate for
+          {{ inventory_hostname }}. The elasticsearch role issues one for
+          every host of the kibana group: run playbooks/elasticsearch.yml
+          (--tags tls is enough) after adding this host to the inventory, or
+          set kibana_tls_certificate_source to 'file'.
+        quiet: true
+
+    - name: "ALL | Read this host's files from the CA host's store"
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      become: true
+      delegate_to: "{{ kibana_ca_host }}"
+      register: kibana_issued_files
+      no_log: "{{ kibana_no_log | bool }}"
+      loop:
+        - "{{ kibana_ca_certificate_path }}"
+        - "{{ kibana_ca_dir }}/issued/{{ inventory_hostname }}/kibana.crt"
+        - "{{ kibana_ca_dir }}/issued/{{ inventory_hostname }}/kibana.key"
+
+    - name: "ALL | Ensure this host has the CA, its certificate and its key"
+      ansible.builtin.copy:
+        content: "{{ item.0.content | b64decode }}"
+        dest: "{{ item.1.dest }}"
+        owner: root
+        group: kibana
+        mode: "{{ item.1.mode }}"
+      become: true
+      loop: >-
+        {{ kibana_issued_files.results | zip([
+             {'dest': kibana_server_ca_certificate, 'mode': '0644'},
+             {'dest': kibana_certificate, 'mode': '0644'},
+             {'dest': kibana_key, 'mode': '0640'}]) | list }}
+      loop_control:
+        label: "{{ item.1.dest }}"
+      no_log: "{{ kibana_no_log | bool }}"
+      notify: "ALL | Restart Kibana so it runs the current release, configuration and certificates"
+
+- name: "ALL | Ensure Kibana uses the certificate supplied for it"
+  when: kibana_tls_certificate_source == 'file'
+  block:
+    - name: "ALL | Ensure the supplied certificate is in place"
+      ansible.builtin.copy:
+        src: "{{ kibana_tls_certificate_file }}"
+        dest: "{{ kibana_certificate }}"
+        owner: root
+        group: kibana
+        mode: "0644"
+      become: true
+      notify: "ALL | Restart Kibana so it runs the current release, configuration and certificates"
+
+    - name: "ALL | Ensure the CA of the supplied certificate is in place"
+      ansible.builtin.copy:
+        src: "{{ kibana_tls_ca_certificate_file }}"
+        dest: "{{ kibana_server_ca_certificate }}"
+        owner: root
+        group: kibana
+        mode: "0644"
+      become: true
+      when: kibana_tls_ca_certificate_file | length > 0
+
+    - name: "ALL | Ensure the supplied key is in place"
+      ansible.builtin.copy:
+        src: "{{ kibana_tls_key_file }}"
+        dest: "{{ kibana_key }}"
+        owner: root
+        group: kibana
+        mode: "0640"
+      become: true
+      no_log: "{{ kibana_no_log | bool }}"
+      notify: "ALL | Restart Kibana so it runs the current release, configuration and certificates"

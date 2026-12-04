@@ -1,0 +1,38 @@
+---
+# Elasticsearch first, with its own role: it creates Logstash's user (in
+# elasticsearch_users) and issues the certificate for Logstash's Elastic
+# Agent input, because the logstash group is in the inventory.
+- name: Build the Elasticsearch node Logstash writes to
+  hosts: elasticsearch_cluster
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Ensure Elasticsearch is installed, has Logstash's user and its certificate"
+      ansible.builtin.include_role:
+        name: elasticsearch
+
+# The Elastic Agent input is on by default, with TLS; syslog is off. One own
+# pipeline writes five events as soon as it starts, which proves data reaches
+# the cluster.
+- name: Converge
+  hosts: logstash
+  gather_facts: true
+  vars:
+    logstash_pipelines:
+      - id: generator
+        workers: 1
+        config: |
+          input {
+            generator {
+              count => 5
+              message => "molecule {{ inventory_hostname }}"
+            }
+          }
+          output {
+            {{ logstash_elasticsearch_output | indent(2) }}
+          }
+
+  tasks:
+    - name: "ALL | Ensure Logstash is installed and runs its pipelines"
+      ansible.builtin.include_role:
+        name: logstash

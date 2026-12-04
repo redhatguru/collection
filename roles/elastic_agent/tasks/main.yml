@@ -1,0 +1,58 @@
+---
+# An Elastic Agent enrolled into Fleet through the Fleet Server in the
+# inventory, or one given by URL: check an online Fleet Server runs a release
+# at least as new, install the pinned release, make sure the agent policy
+# exists, enroll, and prove Fleet sees the agent online.
+#
+# The upgrade is a separate entry point, tasks/upgrade.yml, run by
+# playbooks/elastic-upgrade.yml after Fleet Server.
+
+- name: "ALL | Verify the variables, the host and Fleet before changing anything"
+  ansible.builtin.import_tasks: preflight.yml
+  tags: [elastic_agent, preflight]
+
+- name: "ALL | Ensure Elastic's package repository is available"
+  ansible.builtin.include_tasks: "repository-{{ ansible_facts['os_family'] }}.yml"
+  tags: [elastic_agent, repository]
+
+- name: "ALL | Ensure Elastic Agent is installed at the pinned release and held there"
+  ansible.builtin.include_tasks: "packages-{{ ansible_facts['os_family'] }}.yml"
+  tags: [elastic_agent, install]
+
+- name: "ALL | Stop here in check mode on a host where Elastic Agent is not installed yet"
+  ansible.builtin.meta: end_host
+  when: ansible_check_mode and elastic_agent_version_before | length == 0
+
+- name: "ALL | Ensure the agent policy exists in Fleet"
+  ansible.builtin.import_tasks: policy.yml
+  tags: [elastic_agent, fleet]
+  when: elastic_agent_policy_create | bool
+
+- name: "ALL | Find the enrollment token"
+  ansible.builtin.import_tasks: token.yml
+  tags: [elastic_agent, enroll]
+
+- name: "ALL | Ensure the agent is enrolled and running"
+  ansible.builtin.import_tasks: enroll.yml
+  tags: [elastic_agent, enroll]
+
+- name: "ALL | Verify the agent, and report the outcome"
+  tags: [elastic_agent, validate, report]
+  block:
+    - name: "ALL | Verify the agent is healthy and online in Fleet"
+      ansible.builtin.import_tasks: validate.yml
+
+    - name: "ALL | Print the Elastic Agent deployment report"
+      ansible.builtin.import_tasks: report.yml
+  rescue:
+    - name: "ALL | Record why the checks failed"
+      ansible.builtin.set_fact:
+        elastic_agent_validated: false
+        elastic_agent_validation_error: "{{ ansible_failed_result.msg | default('see the failed task above') }}"
+
+    - name: "ALL | Print the Elastic Agent deployment report with the failed check"
+      ansible.builtin.import_tasks: report.yml
+
+    - name: "ALL | Stop, because the checks failed"
+      ansible.builtin.fail:
+        msg: "Elastic Agent on {{ inventory_hostname }} failed its checks: {{ elastic_agent_validation_error }}"

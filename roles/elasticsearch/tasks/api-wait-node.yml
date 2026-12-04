@@ -1,0 +1,51 @@
+---
+# Waits until the node elasticsearch_api_host answers on its own API and has
+# joined the cluster. Every call goes through that node's loopback.
+
+- name: "ALL | Wait for the node to answer on its API: {{ elasticsearch_api_host }}"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_api_url }}/_nodes/_local?filter_path=nodes.*.name,nodes.*.version"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+    status_code: [200, 401]
+  become: true
+  delegate_to: "{{ elasticsearch_api_host }}"
+  register: elasticsearch_api_node
+  until: elasticsearch_api_node.status | default(0) in [200, 401]
+  retries: "{{ elasticsearch_validate_retries | int }}"
+  delay: "{{ elasticsearch_validate_delay | int }}"
+  no_log: "{{ elasticsearch_no_log | bool }}"
+
+# Elasticsearch only reads bootstrap.password for a cluster that has no
+# password for elastic yet, so a 401 here is a cluster that already had one.
+- name: "ALL | Ensure the elastic password is the one the cluster knows"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_api_node.status == 200
+    fail_msg: >-
+      {{ elasticsearch_api_host }} refuses the password in
+      elasticsearch_elastic_password. The cluster already has another password
+      for elastic: set that one, or change it with
+      `elasticsearch-reset-password -u elastic -i` on a node.
+    quiet: true
+
+- name: "ALL | Wait for the node to be part of the cluster: {{ elasticsearch_api_host }}"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_api_url }}/_cat/nodes?h=name&format=json"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+    status_code: [200, 503]
+  become: true
+  delegate_to: "{{ elasticsearch_api_host }}"
+  register: elasticsearch_api_cluster_nodes
+  until: >-
+    elasticsearch_api_cluster_nodes.status == 200
+    and (hostvars[elasticsearch_api_host]['elasticsearch_node_name'] | default(elasticsearch_api_host))
+        in elasticsearch_api_cluster_nodes.json | map(attribute='name') | list
+  retries: "{{ elasticsearch_validate_retries | int }}"
+  delay: "{{ elasticsearch_validate_delay | int }}"
+  no_log: "{{ elasticsearch_no_log | bool }}"

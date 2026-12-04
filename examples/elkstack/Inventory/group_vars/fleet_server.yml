@@ -1,0 +1,7 @@
+---
+# Every variable and its default is in roles/fleetserver/defaults/main.yml.
+# Elasticsearch and Kibana come from the elasticsearch_cluster and kibana
+# groups. Everything Fleet needs in Kibana is set up by the role.
+
+fleetserver_firewall_sources:
+  - "10.10.80.0/24"

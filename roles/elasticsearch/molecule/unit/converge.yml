@@ -1,0 +1,244 @@
+---
+- name: Test what the role derives from the inventory
+  hosts: all
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Load the role's variables without running it"
+      ansible.builtin.include_role:
+        name: elasticsearch
+        tasks_from: preflight-variables.yml
+        public: true
+
+    - name: "ALL | Assert the cluster's shape comes out of the inventory"
+      ansible.builtin.assert:
+        that:
+          - elasticsearch_master_hosts == ['es01', 'es02', 'es04']
+          - elasticsearch_seed_hosts == ['10.10.0.11:9300', '10.10.0.12:9300', '10.10.0.14:9300']
+          - elasticsearch_initial_master_nodes == ['es01', 'es02', 'es04-master']
+          - elasticsearch_ca_host == 'es01'
+          - not elasticsearch_standalone | bool
+          - elasticsearch_firewall_transport_sources == ['10.10.0.11', '10.10.0.12', '10.10.0.13', '10.10.0.14', '10.10.0.15']
+      when: inventory_hostname != 'standalone01'
+
+    - name: "ALL | Assert a host outside the cluster group is a standalone node of its own"
+      ansible.builtin.assert:
+        that:
+          - elasticsearch_standalone | bool
+          - elasticsearch_cluster_hosts == ['standalone01']
+          - elasticsearch_master_hosts == ['standalone01']
+          - elasticsearch_ca_host == 'standalone01'
+      when: inventory_hostname == 'standalone01'
+
+- name: Test the configuration the role renders
+  hosts: all
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Render the configuration of a node in a cluster that has formed"
+      ansible.builtin.include_role:
+        name: elasticsearch
+        tasks_from: config-render.yml
+      vars:
+        elasticsearch_render_bootstrap: false
+        elasticsearch_settings:
+          action.destructive_requires_name: true
+
+    - name: "ALL | Keep the rendering of a formed cluster"
+      ansible.builtin.set_fact:
+        elasticsearch_unit_formed: "{{ elasticsearch_rendered_config }}"
+        elasticsearch_elasticsearch_unit_formed_text: "{{ elasticsearch_rendered_config_text }}"
+
+    - name: "ALL | Render the configuration of a cluster's very first start"
+      ansible.builtin.include_role:
+        name: elasticsearch
+        tasks_from: config-render.yml
+      vars:
+        elasticsearch_render_bootstrap: "{{ inventory_hostname != 'standalone01' }}"
+        elasticsearch_settings:
+          action.destructive_requires_name: true
+
+    - name: "ALL | Assert the node's own settings are rendered"
+      ansible.builtin.assert:
+        that:
+          - elasticsearch_unit_formed['cluster.name'] == 'unit-cluster'
+          - elasticsearch_unit_formed['network.publish_host'] == elasticsearch_publish_host
+          - elasticsearch_unit_formed['http.port'] == 9200
+          - elasticsearch_unit_formed['action.destructive_requires_name'] is true
+          - elasticsearch_unit_formed['xpack.security.transport.ssl']['verification_mode'] == 'full'
+          - "'cluster.initial_master_nodes' not in elasticsearch_unit_formed"
+
+    - name: "ALL | Assert every node role combination is rendered as given"
+      ansible.builtin.assert:
+        that:
+          - (inventory_hostname != 'es03') or elasticsearch_unit_formed['node.roles'] == ['data_hot', 'ingest']
+          - (inventory_hostname != 'es04') or elasticsearch_unit_formed['node.roles'] == ['master']
+          - (inventory_hostname != 'es05') or elasticsearch_unit_formed['node.roles'] == []
+          - (inventory_hostname != 'es04') or elasticsearch_unit_formed['node.name'] == 'es04-master'
+
+    - name: "ALL | Assert a cluster node discovers the master-eligible nodes and bootstraps only on its first start"
+      ansible.builtin.assert:
+        that:
+          - elasticsearch_unit_formed['discovery.seed_hosts'] == ['10.10.0.11:9300', '10.10.0.12:9300', '10.10.0.14:9300']
+          - "'discovery.type' not in elasticsearch_unit_formed"
+          - elasticsearch_rendered_config['cluster.initial_master_nodes'] == ['es01', 'es02', 'es04-master']
+      when: inventory_hostname != 'standalone01'
+
+    - name: "ALL | Assert a standalone node is a single-node cluster that never bootstraps"
+      ansible.builtin.assert:
+        that:
+          - elasticsearch_unit_formed['discovery.type'] == 'single-node'
+          - "'discovery.seed_hosts' not in elasticsearch_unit_formed"
+          - "'cluster.initial_master_nodes' not in elasticsearch_rendered_config"
+      when: inventory_hostname == 'standalone01'
+
+    # What tasks/cluster.yml does once the cluster has formed. If the file
+    # without the block were not byte for byte the rendering of a formed
+    # cluster, the next run would rewrite it and restart every node.
+    - name: "ALL | Assert removing the bootstrap block leaves exactly the configuration of a formed cluster"
+      ansible.builtin.assert:
+        that:
+          - >-
+            elasticsearch_rendered_config_text
+            | regex_replace('(?ms)^# BEGIN ANSIBLE MANAGED CLUSTER BOOTSTRAP$.*?^# END ANSIBLE MANAGED CLUSTER BOOTSTRAP\n', '')
+            == elasticsearch_elasticsearch_unit_formed_text
+
+- name: Test the upgrade order
+  hosts: es01
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Work out the upgrade order"
+      ansible.builtin.include_role:
+        name: elasticsearch
+        tasks_from: upgrade-order.yml
+
+    - name: "ALL | Assert data nodes go first, then the rest, and master-eligible nodes last"
+      ansible.builtin.assert:
+        that:
+          - groups['elasticsearch_upgrade_sequence'] == ['es03', 'es05', 'es01', 'es02', 'es04']
+
+- name: Test what the role refuses
+  hosts: es01
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Refuse a version that is not one release"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elasticsearch_unit_label: a version that is not one release
+        elasticsearch_version: "9.x"
+
+    - name: "ALL | Refuse an unsupported major release"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elasticsearch_unit_label: an unsupported major release
+        elasticsearch_version: "8.19.3"
+
+    - name: "ALL | Refuse an unknown node role"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elasticsearch_unit_label: an unknown node role
+        elasticsearch_node_roles: [master, datanode]
+
+    - name: "ALL | Refuse voting_only without master"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elasticsearch_unit_label: voting_only without master
+        elasticsearch_node_roles: [voting_only, data]
+
+    - name: "ALL | Refuse node roles as a string"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elasticsearch_unit_label: node roles as a string
+        elasticsearch_node_roles: master
+
+    - name: "ALL | Refuse a placeholder elastic password"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elasticsearch_unit_label: a placeholder elastic password
+        elasticsearch_elastic_password: "ChangeMe123!"
+
+    - name: "ALL | Refuse a short elastic password"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elasticsearch_unit_label: a short elastic password
+        elasticsearch_elastic_password: short
+
+    - name: "ALL | Refuse a built-in user"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elasticsearch_unit_label: a built-in user
+        elasticsearch_users: [{username: elastic, password: Long-enough-1, roles: [superuser]}]
+
+    - name: "ALL | Refuse a user without roles"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elasticsearch_unit_label: a user without roles
+        elasticsearch_users: [{username: someone, password: Long-enough-1}]
+
+    - name: "ALL | Refuse a user with a placeholder password"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elasticsearch_unit_label: a user with a placeholder password
+        elasticsearch_users: [{username: someone, password: "ChangeMe123!", roles: [viewer]}]
+
+    - name: "ALL | Refuse the same user twice"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elasticsearch_unit_label: the same user twice
+        elasticsearch_users: [{username: someone, password: Long-enough-1, roles: [viewer]}, {username: someone, password: Long-enough-2, roles: [viewer]}]
+
+    - name: "ALL | Refuse a role without a name"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elasticsearch_unit_label: a role without a name
+        elasticsearch_roles: [{cluster: [monitor]}]
+
+    - name: "ALL | Refuse file certificates without files"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elasticsearch_unit_label: file certificates without files
+        elasticsearch_tls_certificate_source: file
+
+    - name: "ALL | Refuse an unknown certificate source"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elasticsearch_unit_label: an unknown certificate source
+        elasticsearch_tls_certificate_source: letsencrypt
+
+    - name: "ALL | Refuse transport firewall sources that are names"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elasticsearch_unit_label: transport firewall sources that are names
+        elasticsearch_firewall_transport_sources: [es01.example.com]
+
+- name: Test what the role refuses about the cluster as a whole
+  hosts: standalone01
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Refuse a cluster without a master-eligible node"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elasticsearch_unit_label: a cluster without a master-eligible node
+        elasticsearch_node_roles: [data]
+
+    - name: "ALL | Refuse a cluster without a data node"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elasticsearch_unit_label: a cluster without a data node
+        elasticsearch_node_roles: [master]
+
+# es03 is not master-eligible itself, so this is about the group: a cluster
+# group with exactly two master-eligible nodes.
+- name: Test that two master-eligible nodes are refused
+  hosts: es03
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Refuse a cluster with two master-eligible nodes"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elasticsearch_unit_label: two master-eligible nodes
+        elasticsearch_group: unit_two_masters

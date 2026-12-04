@@ -1,0 +1,64 @@
+---
+# Unit tests: no VM, no package, no network. Every host is the control node
+# itself; what is tested is what the role derives from an inventory, what it
+# renders from that, and what it refuses. Run on every pull request by
+# .github/workflows/elastic-stack.yml.
+dependency:
+  name: galaxy
+driver:
+  name: default
+  options:
+    managed: false
+platforms:
+  - name: es01
+  - name: es02
+  - name: es03
+  - name: kibana01
+  - name: kibana-external
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_ROLES_PATH: "../../.."
+  inventory:
+    hosts:
+      all:
+        vars:
+          ansible_connection: local
+          ansible_python_interpreter: "{{ ansible_playbook_python }}"
+          kibana_elasticsearch_admin_password: "UnitTestPassword-not-a-secret"
+          kibana_encrypted_saved_objects_key: "unit-test-key-0123456789abcdefghijklmn"
+          kibana_security_encryption_key: "unit-test-key-1123456789abcdefghijklmn"
+          kibana_reporting_encryption_key: "unit-test-key-2123456789abcdefghijklmn"
+        children:
+          elasticsearch_cluster:
+            hosts:
+              es01:
+                elasticsearch_node_roles: [master, data, ingest]
+                elasticsearch_publish_host: 10.10.0.11
+              es02:
+                elasticsearch_node_roles: [data, ingest]
+                elasticsearch_publish_host: 10.10.0.12
+                elasticsearch_http_port: 9201
+              es03:
+                elasticsearch_node_roles: [master]
+                elasticsearch_publish_host: 10.10.0.13
+          kibana:
+            hosts:
+              kibana01:
+                kibana_publish_host: 10.10.0.21
+          external:
+            hosts:
+              kibana-external:
+                kibana_elasticsearch_group: no_such_group
+                kibana_elasticsearch_hosts: ["https://es.example.com:9200"]
+                kibana_elasticsearch_ca_certificate_file: /etc/ssl/certs/example-ca.pem
+                kibana_tls_certificate_source: file
+                kibana_tls_certificate_file: /tmp/kibana.crt
+                kibana_tls_key_file: /tmp/kibana.key
+verifier:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - syntax
+    - converge

@@ -1,0 +1,14 @@
+# Molecule builds this for each platform: the distribution's own image with
+# systemd as PID 1, because every role here manages systemd services.
+FROM {{ item.image }}
+
+RUN if command -v dnf >/dev/null 2>&1; then \
+      dnf -y install systemd python3 sudo procps-ng iproute hostname && dnf clean all; \
+    else \
+      apt-get update \
+      && DEBIAN_FRONTEND=noninteractive apt-get install -y systemd systemd-sysv python3 sudo procps iproute2 ca-certificates \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
+
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]

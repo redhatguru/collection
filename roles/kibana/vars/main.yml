@@ -1,0 +1,125 @@
+---
+# vars file for kibana
+#
+# Values the role derives rather than accepts. The Elasticsearch side is read
+# from the inventory the way the elasticsearch role reads it: the hosts of
+# kibana_elasticsearch_group with their elasticsearch_node_roles,
+# elasticsearch_publish_host and elasticsearch_http_port.
+
+kibana_supported_os_families:
+  - Debian
+  - RedHat
+
+kibana_supported_releases:
+  Ubuntu: ["24", "26"]
+  RedHat: ["9", "10"]
+  Rocky: ["9", "10"]
+  AlmaLinux: ["9", "10"]
+
+kibana_password_placeholders:
+  - "ChangeMe"
+  - "ChangeMe123!"
+  - "changeme"
+
+# --------------------------------------------------------------------------
+# Release
+# --------------------------------------------------------------------------
+
+kibana_version_major: "{{ kibana_version | string | split('.') | first }}"
+kibana_version_minor: "{{ kibana_version | string | regex_search('^[0-9]+\\.[0-9]+') }}"
+
+kibana_package_name: kibana
+kibana_package_spec: >-
+  {{ kibana_package_name ~ ('-' if ansible_facts['os_family'] == 'RedHat' else '=') ~ kibana_version }}
+
+kibana_installed_version: >-
+  {{ (ansible_facts['packages'][kibana_package_name] | default([]) | first | default({})).version | default('')
+     | regex_search('[0-9]+\.[0-9]+\.[0-9]+') | default('', true) }}
+
+# --------------------------------------------------------------------------
+# Paths
+# --------------------------------------------------------------------------
+
+kibana_conf_dir: /etc/kibana
+kibana_certs_dir: "{{ kibana_conf_dir }}/certs"
+kibana_bin_dir: /usr/share/kibana/bin
+kibana_service_name: kibana
+
+kibana_certificate: "{{ kibana_certs_dir }}/kibana.crt"
+kibana_key: "{{ kibana_certs_dir }}/kibana.key"
+kibana_elasticsearch_ca_certificate: "{{ kibana_certs_dir }}/elasticsearch-ca.crt"
+
+# The CA that signed Kibana's own certificate, which the role's checks trust.
+kibana_server_ca_certificate: "{{ kibana_certs_dir }}/ca.crt"
+kibana_server_ca_known: >-
+  {{ kibana_tls_certificate_source == 'internal-ca' or kibana_tls_ca_certificate_file | length > 0 }}
+
+# The service account token, readable by root only. Kibana reads it from its
+# keystore; this copy is how the role knows which token Kibana has.
+kibana_service_token_file: "{{ kibana_conf_dir }}/.elasticsearch-service-token"
+
+# A checksum per keystore setting, so a run can tell whether the keystore
+# already holds the value the variables give without reading it back.
+kibana_keystore_checksum_file: "{{ kibana_conf_dir }}/.ansible-keystore-checksums.json"
+
+kibana_ca_certificate_path: "{{ kibana_ca_dir }}/ca.crt"
+
+kibana_api_url: "https://localhost:{{ kibana_port }}"
+
+# --------------------------------------------------------------------------
+# Elasticsearch, from the inventory
+# --------------------------------------------------------------------------
+
+kibana_elasticsearch_default_node_roles: [master, data, ingest]
+
+kibana_elasticsearch_group_hosts: "{{ groups[kibana_elasticsearch_group] | default([]) }}"
+
+kibana_elasticsearch_group_roles: >-
+  {{ kibana_elasticsearch_group_hosts | map('extract', hostvars)
+     | map(attribute='elasticsearch_node_roles', default=kibana_elasticsearch_default_node_roles) | list }}
+
+kibana_elasticsearch_group_publish_hosts: >-
+  {{ kibana_elasticsearch_group_hosts | map('extract', hostvars) | map(attribute='elasticsearch_publish_host', default='')
+     | zip(kibana_elasticsearch_group_hosts | map('extract', hostvars) | map(attribute='ansible_host', default=''),
+           kibana_elasticsearch_group_hosts)
+     | map('select') | map('first') | list }}
+
+kibana_elasticsearch_group_ports: >-
+  {{ kibana_elasticsearch_group_hosts | map('extract', hostvars)
+     | map(attribute='elasticsearch_http_port', default=9200) | list }}
+
+kibana_elasticsearch_master_hosts: >-
+  {{ kibana_elasticsearch_group_hosts | zip(kibana_elasticsearch_group_roles)
+     | selectattr('1', 'contains', 'master') | map('first') | list }}
+
+# Every node except a dedicated master (one that is master or voting_only and
+# nothing else): Elastic advises against sending client traffic to those.
+kibana_elasticsearch_client_hosts: >-
+  {{ kibana_elasticsearch_group_hosts | zip(kibana_elasticsearch_group_roles)
+     | rejectattr('1', 'subset', ['master', 'voting_only']) | map('first') | list
+     + kibana_elasticsearch_group_hosts | zip(kibana_elasticsearch_group_roles)
+     | selectattr('1', 'equalto', []) | map('first') | list }}
+
+kibana_elasticsearch_inventory_urls: >-
+  {{ kibana_elasticsearch_group_publish_hosts | zip(kibana_elasticsearch_group_ports, kibana_elasticsearch_group_hosts)
+     | selectattr('2', 'in', kibana_elasticsearch_client_hosts)
+     | map('batch', 2) | map('first') | map('join', ':') | map('regex_replace', '^', 'https://') | list }}
+
+# What Kibana connects to: the URLs given, or the inventory's.
+kibana_elasticsearch_urls: >-
+  {{ kibana_elasticsearch_hosts if kibana_elasticsearch_hosts | length > 0 else kibana_elasticsearch_inventory_urls }}
+
+# Where the CA Kibana trusts for Elasticsearch comes from.
+kibana_elasticsearch_ca_source: >-
+  {{ 'file' if kibana_elasticsearch_ca_certificate_file | length > 0
+     else ('ca_host' if kibana_ca_host | length > 0 else 'system') }}
+
+# --------------------------------------------------------------------------
+# Keystore
+# --------------------------------------------------------------------------
+
+# Everything that goes into the keystore rather than kibana.yml.
+kibana_keystore_settings:
+  xpack.encryptedSavedObjects.encryptionKey: "{{ kibana_encrypted_saved_objects_key }}"
+  xpack.security.encryptionKey: "{{ kibana_security_encryption_key }}"
+  xpack.reporting.encryptionKey: "{{ kibana_reporting_encryption_key }}"

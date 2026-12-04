@@ -1,0 +1,70 @@
+---
+# Nothing here changes the host, except to give Ansible on Ubuntu the library
+# it reads the installed packages with.
+
+- name: "ALL | Ensure the role's variables are complete and valid"
+  ansible.builtin.import_tasks: preflight-variables.yml
+
+- name: "ALL | Ensure the operating system is one this role supports"
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['os_family'] in kibana_supported_os_families
+      - ansible_facts['distribution'] in kibana_supported_releases
+      - ansible_facts['distribution_major_version'] in kibana_supported_releases[ansible_facts['distribution']]
+    fail_msg: >-
+      {{ inventory_hostname }} runs {{ ansible_facts['distribution'] }}
+      {{ ansible_facts['distribution_version'] }}. This role supports Ubuntu
+      24.04 and 26.04, and RHEL, Rocky Linux and AlmaLinux 9 and 10.
+    quiet: true
+
+- name: "RHEL | Collect the versions of the packages installed on this host"
+  ansible.builtin.package_facts:
+    manager: rpm
+  when: ansible_facts['os_family'] == 'RedHat'
+
+# Ubuntu Server ships it; a minimal installation or a container image does
+# not, and package_facts cannot tell what is installed without it.
+- name: "DEBIAN | Ensure Ansible can read which packages are installed"
+  ansible.builtin.apt:
+    name: python3-apt
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  become: true
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: "DEBIAN | Collect the versions of the packages installed on this host"
+  ansible.builtin.package_facts:
+    manager: apt
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: "ALL | Record the release this host started the run with"
+  ansible.builtin.set_fact:
+    kibana_version_before: "{{ kibana_installed_version }}"
+
+- name: "ALL | Ensure the requested release is not a downgrade"
+  ansible.builtin.assert:
+    that:
+      - kibana_version is version(kibana_installed_version, '>=')
+    fail_msg: >-
+      {{ inventory_hostname }} runs Kibana {{ kibana_installed_version }} and
+      kibana_version asks for {{ kibana_version }}. Kibana cannot be
+      downgraded: its saved objects have been migrated to the newer release.
+    quiet: true
+  when: kibana_installed_version | length > 0
+
+- name: "ALL | Ensure a normal run does not upgrade Kibana"
+  ansible.builtin.assert:
+    that:
+      - kibana_installed_version | length == 0 or kibana_installed_version == kibana_version
+    fail_msg: >-
+      {{ inventory_hostname }} runs Kibana {{ kibana_installed_version }} and
+      kibana_version asks for {{ kibana_version }}. Upgrades go through
+      playbooks/elastic-upgrade.yml with elastic_upgrade_enabled=true, after
+      Elasticsearch. Until then, set kibana_version back to
+      {{ kibana_installed_version }}.
+    quiet: true
+  when: not kibana_upgrading | default(false) | bool
+
+- name: "ALL | Ensure the Elasticsearch cluster is reachable and runs a release this Kibana works with"
+  ansible.builtin.import_tasks: preflight-elasticsearch.yml

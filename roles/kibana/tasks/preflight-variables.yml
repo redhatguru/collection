@@ -1,0 +1,68 @@
+---
+# Checks on the variables alone: nothing here touches a host.
+
+- name: "ALL | Ensure kibana_version names one exact release this role supports"
+  ansible.builtin.assert:
+    that:
+      - kibana_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+      - kibana_version_major | int >= 9
+    fail_msg: >-
+      kibana_version is '{{ kibana_version }}'. It has to be one exact release
+      of Kibana 9 or later, such as '9.5.7'.
+    quiet: true
+
+- name: "ALL | Ensure Kibana knows which Elasticsearch to connect to"
+  ansible.builtin.assert:
+    that:
+      - kibana_elasticsearch_urls | length > 0
+      - kibana_elasticsearch_urls | reject('match', '^https://') | list | length == 0
+    fail_msg: >-
+      Kibana would connect to {{ kibana_elasticsearch_urls | to_json }}. Put
+      the cluster in the {{ kibana_elasticsearch_group }} group of the
+      inventory, or set kibana_elasticsearch_hosts to its https:// URLs.
+      Plain http is refused: the connection carries Kibana's credentials.
+    quiet: true
+
+- name: "ALL | Ensure the TLS certificate source is a known one"
+  ansible.builtin.assert:
+    that:
+      - kibana_tls_certificate_source in ['internal-ca', 'file']
+      - kibana_tls_certificate_source != 'internal-ca' or kibana_ca_host | length > 0
+      - >-
+        kibana_tls_certificate_source != 'file'
+        or (kibana_tls_certificate_file | length > 0 and kibana_tls_key_file | length > 0)
+    fail_msg: >-
+      kibana_tls_certificate_source is '{{ kibana_tls_certificate_source }}'.
+      'internal-ca' needs a CA host (kibana_ca_host, or a master-eligible node
+      in {{ kibana_elasticsearch_group }}); 'file' needs
+      kibana_tls_certificate_file and kibana_tls_key_file.
+    quiet: true
+
+- name: "ALL | Ensure the credentials and encryption keys are real ones"
+  ansible.builtin.assert:
+    that:
+      - kibana_elasticsearch_admin_password not in kibana_password_placeholders
+      - kibana_elasticsearch_admin_password | length >= 12
+      - kibana_keystore_settings.values() | select('in', kibana_password_placeholders) | list | length == 0
+      - kibana_keystore_settings.values() | map('length') | min >= 32
+    fail_msg: >-
+      kibana_elasticsearch_admin_password has to be a real password of at
+      least 12 characters, and kibana_encrypted_saved_objects_key,
+      kibana_security_encryption_key and kibana_reporting_encryption_key
+      real keys of at least 32 characters. Set them from Ansible Vault.
+    quiet: true
+  no_log: "{{ kibana_no_log | bool }}"
+
+- name: "ALL | Ensure kibana_settings does not set what the role manages"
+  ansible.builtin.assert:
+    that:
+      - kibana_settings_managed | length == 0
+    fail_msg: >-
+      kibana_settings sets {{ kibana_settings_managed | join(', ') }}, which the
+      role manages through its own variables.
+    quiet: true
+  vars:
+    kibana_settings_managed: >-
+      {{ kibana_settings.keys()
+         | select('match', '^(server\.(host|port|name|publicBaseUrl|ssl\..*)|elasticsearch\..*)$') | list
+         + kibana_settings.keys() | intersect(kibana_keystore_settings.keys()) }}

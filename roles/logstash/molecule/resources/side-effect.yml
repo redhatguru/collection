@@ -1,0 +1,167 @@
+---
+# What a running Logstash goes through: a pipeline changed and another one
+# removed, a broken pipeline that has to be refused without touching what
+# runs, and an upgrade in the right order.
+
+- name: Check the compatibility of the stack's upgrade
+  hosts: elasticsearch_cluster
+  gather_facts: true
+  vars:
+    elasticsearch_version: "{{ logstash_test_target_version }}"
+
+  tasks:
+    - name: "ALL | Check the compatibility of the upgrade before anything is touched"
+      ansible.builtin.include_role:
+        name: elasticsearch
+        tasks_from: upgrade-compatibility.yml
+
+- name: Check the Elastic Agent input before switching it off
+  hosts: logstash
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Read the certificate the Elastic Agent input presents"
+      community.crypto.get_certificate:
+        host: "{{ inventory_hostname }}"
+        port: 5044
+        ca_cert: /etc/logstash/certs/ca.crt
+      become: true
+      register: logstash_test_input_certificate
+
+    - name: "ALL | Read the details of the certificate that was presented"
+      community.crypto.x509_certificate_info:
+        content: "{{ logstash_test_input_certificate.cert }}"
+      register: logstash_test_input_certificate_info
+
+    - name: "ALL | Assert the input serves TLS with the certificate the elasticsearch role issued"
+      ansible.builtin.assert:
+        that:
+          - logstash_test_input_certificate_info.issuer.commonName == 'Elastic Stack CA'
+          - ('DNS:' ~ inventory_hostname) in logstash_test_input_certificate_info.subject_alt_name
+
+- name: Switch syslog on and the Elastic Agent input off, and change the own pipeline
+  hosts: logstash
+  gather_facts: true
+  vars:
+    logstash_syslog_enabled: true
+    logstash_beats_enabled: false
+    logstash_pipelines:
+      - id: generator
+        workers: 1
+        config: |
+          input {
+            generator {
+              count => 7
+              message => "molecule-changed {{ inventory_hostname }}"
+            }
+          }
+          output {
+            {{ logstash_elasticsearch_output | indent(2) }}
+          }
+
+  tasks:
+    - name: "ALL | Converge with the switched inputs and the changed pipeline"
+      ansible.builtin.include_role:
+        name: logstash
+
+- name: Try a broken pipeline
+  hosts: logstash
+  gather_facts: true
+  vars:
+    logstash_syslog_enabled: true
+    logstash_beats_enabled: false
+    logstash_pipelines:
+      - id: generator
+        workers: 1
+        config: |
+          input {
+            generator {
+              count => 7
+              message => "molecule-changed {{ inventory_hostname }}"
+            }
+          }
+          output {
+            {{ logstash_elasticsearch_output | indent(2) }}
+          }
+      - id: broken
+        config: |
+          input {
+            generator { count => 1
+          output { stdout {} }
+
+  tasks:
+    - name: "ALL | Converge with a pipeline Logstash cannot parse"
+      block:
+        - name: "ALL | Converge with the broken pipeline"
+          ansible.builtin.include_role:
+            name: logstash
+
+        - name: "ALL | Record that the role accepted the broken pipeline"
+          ansible.builtin.set_fact:
+            logstash_test_refused_broken: false
+      rescue:
+        - name: "ALL | Record that the role refused the broken pipeline"
+          ansible.builtin.set_fact:
+            logstash_test_refused_broken: true
+
+    - name: "ALL | Check whether the broken pipeline reached conf.d"
+      ansible.builtin.stat:
+        path: /etc/logstash/conf.d/broken.conf
+      become: true
+      register: logstash_test_broken_file
+
+    - name: "ALL | Ask Logstash which pipelines it runs"
+      ansible.builtin.uri:
+        url: http://127.0.0.1:9600/_node/pipelines
+      register: logstash_test_running
+
+    - name: "ALL | Assert the broken pipeline was refused and the running Logstash was left alone"
+      ansible.builtin.assert:
+        that:
+          - logstash_test_refused_broken
+          - not logstash_test_broken_file.stat.exists
+          - logstash_test_running.json.pipelines.keys() | sort == ['generator', 'syslog']
+
+- name: Upgrade Elasticsearch
+  hosts: elasticsearch_cluster
+  serial: 1
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Upgrade this node"
+      ansible.builtin.include_role:
+        name: elasticsearch
+        tasks_from: upgrade.yml
+      vars:
+        elasticsearch_version: "{{ logstash_test_target_version }}"
+        elasticsearch_upgrade_enabled: true
+
+- name: Upgrade Logstash after Elasticsearch
+  hosts: logstash
+  serial: 1
+  gather_facts: true
+  vars:
+    logstash_syslog_enabled: true
+    logstash_beats_enabled: false
+    logstash_pipelines:
+      - id: generator
+        workers: 1
+        config: |
+          input {
+            generator {
+              count => 7
+              message => "molecule-changed {{ inventory_hostname }}"
+            }
+          }
+          output {
+            {{ logstash_elasticsearch_output | indent(2) }}
+          }
+
+  tasks:
+    - name: "ALL | Upgrade this Logstash"
+      ansible.builtin.include_role:
+        name: logstash
+        tasks_from: upgrade.yml
+      vars:
+        logstash_version: "{{ logstash_test_target_version }}"
+        logstash_upgrade_enabled: true

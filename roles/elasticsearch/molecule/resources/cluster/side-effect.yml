@@ -1,0 +1,103 @@
+---
+- name: Add a coordinating-only node to the running cluster
+  hosts: elasticsearch_late_joiners
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Ensure the new node is installed and joins the cluster"
+      ansible.builtin.include_role:
+        name: elasticsearch
+
+# Data with replicas, so the upgrade has shards to keep available and to
+# recover — a cluster with only system indices would prove much less.
+- name: Write data the upgrade has to keep
+  hosts: es-01
+  gather_facts: false
+  vars:
+    elasticsearch_test_api: "https://localhost:9200"
+
+  tasks:
+    - name: "ALL | Ensure the test index exists with three shards and a replica each"
+      ansible.builtin.uri:
+        url: "{{ elasticsearch_test_api }}/molecule-data"
+        method: PUT
+        body_format: json
+        body:
+          settings:
+            number_of_shards: 3
+            number_of_replicas: 1
+        url_username: elastic
+        url_password: "{{ elasticsearch_elastic_password }}"
+        force_basic_auth: true
+        ca_path: /etc/elasticsearch/certs/ca.crt
+        status_code: [200, 400]
+      become: true
+      changed_when: false
+
+    - name: "ALL | Write a hundred documents into it"
+      ansible.builtin.uri:
+        url: "{{ elasticsearch_test_api }}/molecule-data/_doc/{{ item }}?refresh=true"
+        method: PUT
+        body_format: json
+        body:
+          number: "{{ item }}"
+        url_username: elastic
+        url_password: "{{ elasticsearch_elastic_password }}"
+        force_basic_auth: true
+        ca_path: /etc/elasticsearch/certs/ca.crt
+        status_code: [200, 201]
+      become: true
+      changed_when: false
+      loop: "{{ range(100) | list }}"
+      loop_control:
+        label: "{{ item }}"
+
+- name: Check the upgrade's compatibility and work out the order
+  hosts: elasticsearch_cluster
+  gather_facts: false
+  vars:
+    elasticsearch_version: "{{ elasticsearch_test_target_version }}"
+
+  tasks:
+    - name: "ALL | Check the compatibility of the upgrade before anything is touched"
+      ansible.builtin.include_role:
+        name: elasticsearch
+        tasks_from: upgrade-compatibility.yml
+
+    - name: "ALL | Queue the nodes in Elastic's upgrade order"
+      ansible.builtin.include_role:
+        name: elasticsearch
+        tasks_from: upgrade-order.yml
+
+    - name: "ALL | Assert data nodes go first and master-eligible nodes last"
+      ansible.builtin.assert:
+        that:
+          - groups['elasticsearch_upgrade_sequence'] == ['es-03', 'es-05', 'es-01', 'es-02', 'es-04']
+      run_once: true
+
+- name: Upgrade the nodes one at a time
+  hosts: elasticsearch_upgrade_sequence
+  serial: 1
+  any_errors_fatal: true
+  gather_facts: true
+  vars:
+    elasticsearch_version: "{{ elasticsearch_test_target_version }}"
+    elasticsearch_upgrade_enabled: true
+
+  tasks:
+    - name: "ALL | Upgrade this node"
+      ansible.builtin.include_role:
+        name: elasticsearch
+        tasks_from: upgrade.yml
+
+# A normal run on the upgraded cluster has to find nothing to restart.
+- name: Converge the whole upgraded cluster
+  hosts: elasticsearch_cluster
+  gather_facts: true
+  vars:
+    elasticsearch_version: "{{ elasticsearch_test_target_version }}"
+
+  tasks:
+    - name: "ALL | Ensure the cluster matches the variables"
+      ansible.builtin.include_role:
+        name: elasticsearch

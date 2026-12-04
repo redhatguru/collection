@@ -1,0 +1,99 @@
+---
+- name: Test what the role derives from the inventory
+  hosts: kibana01, kibana-external
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Run the variable checks, which also loads the role's variables"
+      ansible.builtin.include_role:
+        name: kibana
+        tasks_from: preflight-variables.yml
+        public: true
+
+    - name: "ALL | Assert Kibana finds the cluster in the inventory, without its dedicated master"
+      ansible.builtin.assert:
+        that:
+          - kibana_elasticsearch_urls == ['https://10.10.0.11:9200', 'https://10.10.0.12:9201']
+          - kibana_ca_host == 'es01'
+          - kibana_elasticsearch_ca_source == 'ca_host'
+          - kibana_public_base_url == 'https://10.10.0.21:5601'
+      when: inventory_hostname == 'kibana01'
+
+    - name: "ALL | Assert an Elasticsearch outside the inventory is used as given"
+      ansible.builtin.assert:
+        that:
+          - kibana_elasticsearch_urls == ['https://es.example.com:9200']
+          - kibana_elasticsearch_ca_source == 'file'
+          - kibana_ca_host == ''
+      when: inventory_hostname == 'kibana-external'
+
+    - name: "ALL | Render the configuration"
+      ansible.builtin.include_role:
+        name: kibana
+        tasks_from: config-render.yml
+      vars:
+        kibana_settings:
+          i18n.locale: nl-NL
+
+    - name: "ALL | Assert the configuration holds no secret and trusts the cluster's CA"
+      ansible.builtin.assert:
+        that:
+          - kibana_rendered_config['elasticsearch.ssl.certificateAuthorities'] == ['/etc/kibana/certs/elasticsearch-ca.crt']
+          - kibana_rendered_config['i18n.locale'] == 'nl-NL'
+          - kibana_rendered_config['server.ssl.enabled'] is true
+          - kibana_rendered_config_text is not search('UnitTestPassword')
+          - kibana_rendered_config_text is not search('unit-test-key')
+
+- name: Test what the role refuses
+  hosts: kibana01
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Refuse a version that is not one release"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        kibana_unit_label: a version that is not one release
+        kibana_version: "9.5"
+
+    - name: "ALL | Refuse an Elasticsearch over plain http"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        kibana_unit_label: an Elasticsearch over plain http
+        kibana_elasticsearch_hosts: ["http://es01:9200"]
+
+    - name: "ALL | Refuse no Elasticsearch at all"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        kibana_unit_label: no Elasticsearch at all
+        kibana_elasticsearch_group: no_such_group
+
+    - name: "ALL | Refuse a placeholder encryption key"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        kibana_unit_label: a placeholder encryption key
+        kibana_security_encryption_key: ChangeMe
+
+    - name: "ALL | Refuse an encryption key shorter than 32 characters"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        kibana_unit_label: an encryption key shorter than 32 characters
+        kibana_reporting_encryption_key: too-short-to-be-a-key
+
+    - name: "ALL | Refuse a placeholder admin password"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        kibana_unit_label: a placeholder admin password
+        kibana_elasticsearch_admin_password: "ChangeMe123!"
+
+    - name: "ALL | Refuse file certificates without files"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        kibana_unit_label: file certificates without files
+        kibana_tls_certificate_source: file
+
+    - name: "ALL | Refuse kibana_settings that set what the role manages"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        kibana_unit_label: kibana_settings that set what the role manages
+        kibana_settings:
+          elasticsearch.username: kibana_system

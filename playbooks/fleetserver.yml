@@ -1,0 +1,16 @@
+---
+# Installs Fleet Server on every host of the fleet_server group, after Elasticsearch and Kibana: the role sets Fleet up in Kibana.
+#
+#   ansible-playbook -i inventories/lab-elastic/hosts.yml playbooks/fleetserver.yml
+#
+# Variables come from inventory, see inventories/lab-elastic. become is set
+# per task inside the role.
+- name: Install and configure Fleet Server
+  hosts: fleet_server
+  gather_facts: true
+
+  tasks:
+    # Imported so that --tags reaches the tasks inside it.
+    - name: "ALL | Ensure Fleet is set up and the Fleet Server is enrolled and online"
+      ansible.builtin.import_role:
+        name: redhatguru.general.fleetserver

@@ -1,0 +1,91 @@
+---
+# Checks on the variables alone: nothing here touches a host.
+
+- name: "ALL | Ensure logstash_version names one exact release this role supports"
+  ansible.builtin.assert:
+    that:
+      - logstash_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+      - logstash_version_major | int >= 9
+    fail_msg: >-
+      logstash_version is '{{ logstash_version }}'. It has to be one exact
+      release of Logstash 9 or later, such as '9.5.7'.
+    quiet: true
+
+- name: "ALL | Ensure Logstash knows which Elasticsearch to write to"
+  ansible.builtin.assert:
+    that:
+      - logstash_elasticsearch_urls | length > 0
+      - logstash_elasticsearch_urls | reject('match', '^https://') | list | length == 0
+    fail_msg: >-
+      Logstash would write to {{ logstash_elasticsearch_urls | to_json }}. Put
+      the cluster in the {{ logstash_elasticsearch_group }} group of the
+      inventory, or set logstash_elasticsearch_hosts to its https:// URLs.
+    quiet: true
+
+- name: "ALL | Ensure the Elasticsearch user is a real one"
+  ansible.builtin.assert:
+    that:
+      - logstash_elasticsearch_username | length > 0
+      - logstash_elasticsearch_username != 'elastic'
+      - logstash_elasticsearch_password not in logstash_password_placeholders
+      - logstash_elasticsearch_password | length >= 6
+    fail_msg: >-
+      Logstash writes as a dedicated user with the logstash_writer role, never
+      as elastic. Set logstash_elasticsearch_username, and
+      logstash_elasticsearch_password from Ansible Vault.
+    quiet: true
+  no_log: "{{ logstash_no_log | bool }}"
+
+- name: "ALL | Ensure every pipeline has a unique id, a configuration and a known state"
+  ansible.builtin.assert:
+    that:
+      - logstash_pipelines | selectattr('id', 'undefined') | list | length == 0
+      - logstash_pipelines | map(attribute='id') | intersect(logstash_builtin_pipeline_ids) | length == 0
+      - logstash_all_pipelines | map(attribute='id') | unique | length == logstash_all_pipelines | length
+      - logstash_pipelines | map(attribute='id') | reject('match', '^[A-Za-z0-9_-]+$') | list | length == 0
+      - logstash_pipelines_present | selectattr('config', 'undefined') | list | length == 0
+      - logstash_all_pipelines | map(attribute='state') | difference(['present', 'absent']) | length == 0
+    fail_msg: >-
+      Every entry in logstash_pipelines needs an id of letters, digits, _ or -
+      that no other entry has and that is not elastic-agent or syslog (the
+      ready-made pipelines' own), a config unless its state is absent, and a
+      state of present or absent.
+    quiet: true
+
+- name: "ALL | Ensure Logstash has at least one pipeline to run"
+  ansible.builtin.assert:
+    that:
+      - logstash_pipelines_present | length > 0
+    fail_msg: >-
+      logstash_beats_enabled and logstash_syslog_enabled are both off and
+      logstash_pipelines holds no pipeline that is present, so Logstash would
+      have nothing to run.
+    quiet: true
+
+- name: "ALL | Ensure the ready-made inputs are configured sensibly"
+  ansible.builtin.assert:
+    that:
+      - logstash_beats_port | int > 1023
+      - logstash_syslog_port | int > 1023
+      - logstash_beats_port | int != logstash_syslog_port | int
+      - logstash_beats_ssl_client_authentication in ['none', 'optional', 'required']
+      - >-
+        not logstash_input_tls_needed | bool
+        or logstash_tls_certificate_source == 'internal-ca' and logstash_ca_host | length > 0
+        or logstash_tls_certificate_source == 'file' and logstash_tls_certificate_file | length > 0
+           and logstash_tls_key_file | length > 0 and logstash_tls_ca_certificate_file | length > 0
+    fail_msg: >-
+      The input ports have to be above 1023 (Logstash runs unprivileged) and
+      differ, logstash_beats_ssl_client_authentication is none, optional or
+      required, and TLS on the Elastic Agent and Beats input needs a CA host
+      ('internal-ca') or logstash_tls_certificate_file, logstash_tls_key_file
+      and logstash_tls_ca_certificate_file ('file').
+    quiet: true
+
+- name: "ALL | Ensure every plugin entry names a plugin"
+  ansible.builtin.assert:
+    that:
+      - >-
+        logstash_plugins | reject('string') | selectattr('name', 'undefined') | list | length == 0
+    fail_msg: "Every entry in logstash_plugins is a plugin name or has a name."
+    quiet: true

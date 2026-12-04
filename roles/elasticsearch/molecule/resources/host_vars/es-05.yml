@@ -1,0 +1,5 @@
+---
+# Vagrant hands Ansible a forwarded 127.0.0.1, so the node publishes its
+# private address instead.
+elasticsearch_publish_host: 10.10.40.15
+elasticsearch_node_roles: []

@@ -1,0 +1,19 @@
+---
+# Worked example for playbooks/elastic-stack.yml and the per-component
+# playbooks. These are the Elastic Stack's central settings, which every
+# Elastic role reads; each role's own variables, with their defaults, are in
+# roles/<role>/defaults/main.yml.
+#
+# Create the secrets below, and put the results in a vault file next to this
+# one, e.g. group_vars/all/vault.yml:
+#   ansible-vault encrypt_string --name vault_elastic_password '<value>'
+
+# One release for the whole stack. To upgrade, raise it and run
+# playbooks/elastic-upgrade.yml -e elastic_upgrade_enabled=true.
+elastic_version: "9.5.7"
+
+# The built-in elastic superuser. It bootstraps the cluster's security and is
+# what the roles use for the API calls only an administrator may make. No
+# component logs in with it: Kibana and Fleet Server use service account
+# tokens, Logstash its own user.
+elastic_superuser_password: "{{ vault_elastic_password }}"

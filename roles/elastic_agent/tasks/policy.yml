@@ -1,0 +1,99 @@
+---
+# The agent policy the agent enrolls with, created through Kibana's Fleet API
+# when it does not exist yet. An existing policy is left as it is: once it
+# exists, it is managed in Fleet, where integrations are added to it. Once
+# per play, since every agent here shares one Fleet.
+
+- name: "ALL | Read the agent policy"
+  ansible.builtin.uri:
+    url: "{{ elastic_agent_kibana_api_url }}/api/fleet/agent_policies/{{ elastic_agent_policy_id }}"
+    headers: "{{ elastic_agent_kibana_headers }}"
+    url_username: "{{ elastic_agent_kibana_username }}"
+    url_password: "{{ elastic_agent_kibana_password }}"
+    force_basic_auth: true
+    timeout: "{{ elastic_agent_fleet_api_timeout | int }}"
+    ca_path: "{{ elastic_agent_api_ca_path }}"
+    status_code: [200, 404]
+  become: true
+  run_once: true
+  check_mode: false
+  register: elastic_agent_policy_current
+  no_log: "{{ elastic_agent_no_log | bool }}"
+
+- name: "ALL | Ensure the agent policy exists"
+  ansible.builtin.uri:
+    url: "{{ elastic_agent_kibana_api_url }}/api/fleet/agent_policies?sys_monitoring=true"
+    method: POST
+    body_format: json
+    body:
+      id: "{{ elastic_agent_policy_id }}"
+      name: "{{ elastic_agent_policy_name }}"
+      namespace: "{{ elastic_agent_policy_namespace }}"
+      description: "Agent policy, created by Ansible"
+      monitoring_enabled: [logs, metrics]
+    headers: "{{ elastic_agent_kibana_headers }}"
+    url_username: "{{ elastic_agent_kibana_username }}"
+    url_password: "{{ elastic_agent_kibana_password }}"
+    force_basic_auth: true
+    timeout: "{{ elastic_agent_fleet_api_timeout | int }}"
+    ca_path: "{{ elastic_agent_api_ca_path }}"
+  become: true
+  run_once: true
+  changed_when: true
+  no_log: "{{ elastic_agent_no_log | bool }}"
+  when: elastic_agent_policy_current.status == 404
+
+- name: "ALL | Ensure the policy can be enrolled with"
+  ansible.builtin.assert:
+    that:
+      - elastic_agent_policy_current.status == 200 or elastic_agent_policy_create | bool
+    fail_msg: >-
+      Fleet has no agent policy '{{ elastic_agent_policy_id }}' and
+      elastic_agent_policy_create is false.
+    quiet: true
+  run_once: true
+
+# Only for a policy this run created: the System integration is what makes a
+# new agent collect anything at all.
+- name: "ALL | Read the newest System integration Fleet offers"
+  ansible.builtin.uri:
+    url: "{{ elastic_agent_kibana_api_url }}/api/fleet/epm/packages/system"
+    headers: "{{ elastic_agent_kibana_headers }}"
+    url_username: "{{ elastic_agent_kibana_username }}"
+    url_password: "{{ elastic_agent_kibana_password }}"
+    force_basic_auth: true
+    timeout: "{{ elastic_agent_fleet_api_timeout | int }}"
+    ca_path: "{{ elastic_agent_api_ca_path }}"
+  become: true
+  run_once: true
+  register: elastic_agent_system_package
+  no_log: "{{ elastic_agent_no_log | bool }}"
+  when:
+    - elastic_agent_policy_current.status == 404
+    - elastic_agent_policy_system_integration | bool
+
+- name: "ALL | Ensure the new policy collects the host's logs and metrics"
+  ansible.builtin.uri:
+    url: "{{ elastic_agent_kibana_api_url }}/api/fleet/package_policies"
+    method: POST
+    body_format: json
+    body:
+      name: "system-{{ elastic_agent_policy_id }}"
+      namespace: "{{ elastic_agent_policy_namespace }}"
+      policy_ids: ["{{ elastic_agent_policy_id }}"]
+      package:
+        name: system
+        version: "{{ elastic_agent_system_package.json.item.version }}"
+    headers: "{{ elastic_agent_kibana_headers }}"
+    url_username: "{{ elastic_agent_kibana_username }}"
+    url_password: "{{ elastic_agent_kibana_password }}"
+    force_basic_auth: true
+    timeout: "{{ elastic_agent_fleet_api_timeout | int }}"
+    ca_path: "{{ elastic_agent_api_ca_path }}"
+  become: true
+  run_once: true
+  changed_when: true
+  no_log: "{{ elastic_agent_no_log | bool }}"
+  when:
+    - elastic_agent_policy_current.status == 404
+    - elastic_agent_policy_system_integration | bool

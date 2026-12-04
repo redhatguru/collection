@@ -1,0 +1,192 @@
+---
+# End to end: the collection's own playbooks, not the roles one by one.
+# converge is playbooks/elastic-stack.yml and side_effect is
+# playbooks/elastic-upgrade.yml, first with --check (a dry run) and then for
+# real, on a three-node cluster with Kibana, Logstash, a Fleet Server and an
+# agent, over both supported OS families. Everything is configured through
+# the central elastic_* variables, the way docs/elastic-stack.md describes.
+#
+# The playbooks call the roles by their full name, redhatguru.general.*, so
+# the dependency step points a collections path at this working tree.
+#
+# Needs about 16 GB of free memory: run it on its own. Reckon on 90 minutes.
+dependency:
+  name: shell
+  command: >-
+    sh -c 'mkdir -p "$MOLECULE_EPHEMERAL_DIRECTORY/collections/ansible_collections/redhatguru"
+    && ln -sfn "$MOLECULE_PROJECT_DIRECTORY/../.."
+    "$MOLECULE_EPHEMERAL_DIRECTORY/collections/ansible_collections/redhatguru/general"'
+driver:
+  name: vagrant
+  parallel: false
+  provider:
+    name: virtualbox
+platforms:
+  - name: st-es01
+    box: bento/rockylinux-9
+    memory: 2560
+    cpus: 2
+    groups:
+      - elasticsearch_cluster
+    interfaces:
+      - network_name: private_network
+        ip: 10.10.46.11
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
+  - name: st-es02
+    box: bento/ubuntu-26.04
+    memory: 2560
+    cpus: 2
+    groups:
+      - elasticsearch_cluster
+    interfaces:
+      - network_name: private_network
+        ip: 10.10.46.12
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
+  - name: st-es03
+    box: bento/rockylinux-9
+    memory: 2560
+    cpus: 2
+    groups:
+      - elasticsearch_cluster
+    interfaces:
+      - network_name: private_network
+        ip: 10.10.46.13
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
+  - name: st-kibana
+    box: bento/ubuntu-26.04
+    memory: 2560
+    cpus: 2
+    groups:
+      - kibana
+    interfaces:
+      - network_name: private_network
+        ip: 10.10.46.21
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
+  - name: st-logstash
+    box: bento/rockylinux-9
+    memory: 2048
+    cpus: 2
+    groups:
+      - logstash
+    interfaces:
+      - network_name: private_network
+        ip: 10.10.46.31
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
+  - name: st-fleet
+    box: bento/ubuntu-26.04
+    memory: 2048
+    cpus: 2
+    groups:
+      - fleet_server
+    interfaces:
+      - network_name: private_network
+        ip: 10.10.46.41
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
+  - name: st-agent
+    box: bento/rockylinux-9
+    memory: 1536
+    cpus: 2
+    groups:
+      - elastic_agent
+    interfaces:
+      - network_name: private_network
+        ip: 10.10.46.51
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_COLLECTIONS_PATH: "${MOLECULE_EPHEMERAL_DIRECTORY}/collections:${HOME}/.ansible/collections"
+  playbooks:
+    prepare: ../resources/prepare.yml
+    converge: ../../../../playbooks/elastic-stack.yml
+    side_effect: ../resources/stack/side-effect.yml
+    verify: ../resources/stack/verify.yml
+  # The central settings and every host's publish address, as an operator's
+  # inventory would have them. Every password here is obviously not a secret:
+  # it is in a public repository.
+  inventory:
+    group_vars:
+      all:
+        elastic_version: "9.5.6"
+        elastic_test_target_version: "9.5.7"
+        elastic_superuser_password: Molecule-elastic-not-a-secret
+      elasticsearch_cluster:
+        elasticsearch_cluster_name: molecule-stack
+        elasticsearch_heap_size: 768m
+        elasticsearch_validate_retries: 90
+        elasticsearch_upgrade_health_retries: 120
+        elasticsearch_upgrade_health_delay: 5
+        elasticsearch_users:
+          - username: logstash_internal
+            password: Molecule-logstash-not-a-secret
+            roles:
+              - logstash_writer
+      kibana:
+        kibana_encrypted_saved_objects_key: molecule-saved-objects-key-not-a-secret-0123
+        kibana_security_encryption_key: molecule-security-key-not-a-secret-0123456
+        kibana_reporting_encryption_key: molecule-reporting-key-not-a-secret-012345
+        kibana_validate_retries: 90
+      logstash:
+        logstash_elasticsearch_password: Molecule-logstash-not-a-secret
+        logstash_heap_size: 512m
+      fleet_server:
+        fleetserver_validate_retries: 90
+      elastic_agent:
+        elastic_agent_validate_retries: 90
+    host_vars:
+      st-es01:
+        elasticsearch_publish_host: 10.10.46.11
+        elasticsearch_node_roles: [master, data, ingest]
+      st-es02:
+        elasticsearch_publish_host: 10.10.46.12
+        elasticsearch_node_roles: [master, data, ingest]
+      st-es03:
+        elasticsearch_publish_host: 10.10.46.13
+        elasticsearch_node_roles: [master, data]
+      st-kibana:
+        kibana_publish_host: 10.10.46.21
+      st-fleet:
+        fleetserver_publish_host: 10.10.46.41
+verifier:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - cleanup
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - idempotence
+    - side_effect
+    - verify
+    - cleanup
+    - destroy
+ansible:
+  cfg:
+    ssh_connection:
+      retries: 5
+    defaults:
+      timeout: 60

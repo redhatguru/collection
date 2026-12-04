@@ -1,0 +1,104 @@
+---
+# defaults file for elastic_agent
+#
+# An ordinary Elastic Agent, enrolled into Fleet through a Fleet Server that
+# the fleetserver role set up. Fleet then manages what the agent collects,
+# through its agent policy.
+#
+# Defaults that read an `elastic_*` variable first take the Elastic Stack's
+# central settings (see docs/elastic-stack.md). With no settings at all, the
+# role finds Kibana in the kibana group of the inventory, the Fleet Servers in
+# the fleet_server group, and the CA on the first master-eligible node of the
+# elasticsearch_cluster group.
+
+# --------------------------------------------------------------------------
+# Release
+# --------------------------------------------------------------------------
+
+# The exact Elastic Agent release, e.g. "9.5.7". An agent may not be newer
+# than the Fleet Server it enrolls with: the role checks before installing.
+elastic_agent_version: "{{ elastic_version | default('9.5.7') }}"
+
+elastic_agent_package_hold: true
+
+# Guard on tasks/upgrade.yml. A normal run never upgrades.
+elastic_agent_upgrade_enabled: "{{ elastic_upgrade_enabled | default(false) }}"
+
+elastic_agent_repository_key_url: "https://artifacts.elastic.co/GPG-KEY-elasticsearch"
+elastic_agent_apt_repository_url: "https://artifacts.elastic.co/packages/{{ elastic_agent_version_major }}.x/apt"
+elastic_agent_yum_repository_url: "https://artifacts.elastic.co/packages/{{ elastic_agent_version_major }}.x/yum"
+
+# --------------------------------------------------------------------------
+# Fleet
+# --------------------------------------------------------------------------
+
+# The Fleet Server URL the agent enrolls with. Empty: the first host of
+# elastic_agent_fleet_server_group. Once enrolled, the agent learns every
+# Fleet Server URL from Fleet.
+elastic_agent_fleet_server_group: "{{ elastic_fleet_server_group | default('fleet_server') }}"
+elastic_agent_fleet_url: ""
+
+# The policy Fleet Server itself enrolled with; the agent may not be newer
+# than the agents on it.
+elastic_agent_fleet_server_policy_id: "{{ elastic_fleet_server_policy_id | default('fleet-server-policy') }}"
+
+# The agent policy to enroll with. The role creates it when it does not exist,
+# with the agent's own monitoring and, unless switched off, the System
+# integration (the host's logs and metrics).
+elastic_agent_policy_id: "ansible-agent-policy"
+elastic_agent_policy_name: "Agent policy (managed by Ansible)"
+elastic_agent_policy_namespace: "default"
+elastic_agent_policy_create: true
+elastic_agent_policy_system_integration: true
+
+# The enrollment token. Empty: the role asks Fleet for the policy's active
+# token. Set it (from Ansible Vault) to enroll without the role needing to
+# read tokens from Kibana.
+elastic_agent_enrollment_token: ""
+
+# Tags shown in Fleet for this agent.
+elastic_agent_tags: []
+
+# Enroll again even when the agent is enrolled already, e.g. to move it to
+# another policy. Off: a second enrollment leaves a stale agent in Fleet.
+elastic_agent_force_enroll: false
+
+# --------------------------------------------------------------------------
+# Kibana
+# --------------------------------------------------------------------------
+
+elastic_agent_kibana_group: "{{ elastic_kibana_group | default('kibana') }}"
+
+# Kibana's URL, for the Fleet API. Empty: the first host of elastic_agent_kibana_group.
+elastic_agent_kibana_url: "{{ elastic_kibana_url | default('') }}"
+
+# The account the role creates the policy, reads the enrollment token and
+# checks the agent with. It needs Fleet's "all" privilege in Kibana, and is
+# never written to the agent's host.
+elastic_agent_kibana_username: "elastic"
+elastic_agent_kibana_password: "{{ elastic_superuser_password | default('ChangeMe123!') }}"
+
+# --------------------------------------------------------------------------
+# TLS
+# --------------------------------------------------------------------------
+
+# The CA that signed the Fleet Server's and Kibana's certificates, which the
+# agent trusts. From the control node when set; otherwise from the CA host.
+elastic_agent_elasticsearch_group: "{{ elastic_elasticsearch_group | default('elasticsearch_cluster') }}"
+elastic_agent_ca_host: "{{ elastic_ca_host | default(elastic_agent_elasticsearch_master_hosts | first | default(''), true) }}"
+elastic_agent_ca_dir: "{{ elastic_ca_dir | default('/etc/elastic-ca') }}"
+elastic_agent_elasticsearch_ca_certificate_file: "{{ elastic_ca_certificate_file | default('') }}"
+
+elastic_agent_no_log: "{{ elastic_no_log | default(true) }}"
+
+# How long a Fleet API call may take. The first setup of Fleet and the first
+# policy install their integrations, which Kibana downloads from Elastic's
+# package registry first: that takes well over a minute on a new Kibana.
+elastic_agent_fleet_api_timeout: 300
+
+# --------------------------------------------------------------------------
+# Validation
+# --------------------------------------------------------------------------
+
+elastic_agent_validate_retries: 60
+elastic_agent_validate_delay: 5

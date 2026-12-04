@@ -1,0 +1,30 @@
+---
+- name: "ALL | List the installed Logstash plugins"
+  ansible.builtin.command:
+    argv: ["{{ logstash_bin_dir }}/logstash-plugin", list]
+  become: true
+  register: logstash_plugins_installed
+  changed_when: false
+  check_mode: false
+
+- name: "ALL | Ensure the requested plugins are installed"
+  ansible.builtin.command:
+    argv: ["{{ logstash_bin_dir }}/logstash-plugin", install, "{{ item }}"]
+  become: true
+  changed_when: true
+  loop: >-
+    {{ (logstash_plugins | select('string') | list
+        + logstash_plugins | reject('string') | rejectattr('state', 'defined') | map(attribute='name') | list
+        + logstash_plugins | reject('string') | selectattr('state', 'defined') | selectattr('state', 'equalto', 'present') | map(attribute='name') | list)
+       | difference(logstash_plugins_installed.stdout_lines) }}
+  notify: "ALL | Restart Logstash so it runs the current release, configuration and pipelines"
+
+- name: "ALL | Ensure the plugins asked to be removed are gone"
+  ansible.builtin.command:
+    argv: ["{{ logstash_bin_dir }}/logstash-plugin", remove, "{{ item }}"]
+  become: true
+  changed_when: true
+  loop: >-
+    {{ logstash_plugins | reject('string') | selectattr('state', 'defined') | selectattr('state', 'equalto', 'absent')
+       | map(attribute='name') | list | intersect(logstash_plugins_installed.stdout_lines) }}
+  notify: "ALL | Restart Logstash so it runs the current release, configuration and pipelines"

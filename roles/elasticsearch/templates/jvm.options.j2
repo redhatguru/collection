@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+{% if elasticsearch_heap_size | length > 0 %}
+-Xms{{ elasticsearch_heap_size }}
+-Xmx{{ elasticsearch_heap_size }}
+{% endif %}
+{% for option in elasticsearch_jvm_options %}
+{{ option }}
+{% endfor %}

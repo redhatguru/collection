@@ -1,0 +1,16 @@
+---
+# Installs Elastic Agent on every host of the elastic_agent group, after Fleet Server: the agent enrolls through it.
+#
+#   ansible-playbook -i inventories/lab-elastic/hosts.yml playbooks/elastic-agent.yml
+#
+# Variables come from inventory, see inventories/lab-elastic. become is set
+# per task inside the role.
+- name: Install and configure Elastic Agent
+  hosts: elastic_agent
+  gather_facts: true
+
+  tasks:
+    # Imported so that --tags reaches the tasks inside it.
+    - name: "ALL | Ensure the agent is installed and enrolled into Fleet"
+      ansible.builtin.import_role:
+        name: redhatguru.general.elastic_agent

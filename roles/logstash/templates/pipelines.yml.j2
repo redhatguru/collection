@@ -1,0 +1,22 @@
+# {{ ansible_managed }}
+# One entry per pipeline in logstash_pipelines that is present.
+{% for pipeline in logstash_pipelines_present %}
+
+- pipeline.id: {{ pipeline.id | to_json }}
+  path.config: {{ (logstash_pipeline_dir ~ '/' ~ pipeline.id ~ '.conf') | to_json }}
+{% if pipeline.workers is defined %}
+  pipeline.workers: {{ pipeline.workers | int }}
+{% endif %}
+{% if pipeline.batch_size is defined %}
+  pipeline.batch.size: {{ pipeline.batch_size | int }}
+{% endif %}
+{% if pipeline.batch_delay is defined %}
+  pipeline.batch.delay: {{ pipeline.batch_delay | int }}
+{% endif %}
+{% if pipeline.queue_type is defined %}
+  queue.type: {{ pipeline.queue_type | to_json }}
+{% endif %}
+{% for key, value in (pipeline.settings | default({})).items() %}
+  {{ key }}: {{ value | to_json }}
+{% endfor %}
+{% endfor %}

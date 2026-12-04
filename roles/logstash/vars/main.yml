@@ -1,0 +1,202 @@
+---
+# vars file for logstash
+#
+# Values the role derives rather than accepts. The Elasticsearch side is read
+# from the inventory the way the elasticsearch role reads it.
+
+logstash_supported_os_families:
+  - Debian
+  - RedHat
+
+logstash_supported_releases:
+  Ubuntu: ["24", "26"]
+  RedHat: ["9", "10"]
+  Rocky: ["9", "10"]
+  AlmaLinux: ["9", "10"]
+
+logstash_password_placeholders:
+  - "ChangeMe"
+  - "ChangeMe123!"
+  - "changeme"
+
+# --------------------------------------------------------------------------
+# Release
+# --------------------------------------------------------------------------
+
+logstash_version_major: "{{ logstash_version | string | split('.') | first }}"
+
+logstash_package_name: logstash
+
+# The Debian package carries an epoch, "1:9.5.7-1"; the RPM does not. The
+# wildcard covers the package revision.
+logstash_package_spec: >-
+  {{ (logstash_package_name ~ '-' ~ logstash_version)
+     if ansible_facts['os_family'] == 'RedHat'
+     else (logstash_package_name ~ '=1:' ~ logstash_version ~ '-*') }}
+
+logstash_installed_version: >-
+  {{ (ansible_facts['packages'][logstash_package_name] | default([]) | first | default({})).version | default('')
+     | regex_search('[0-9]+\.[0-9]+\.[0-9]+') | default('', true) }}
+
+# --------------------------------------------------------------------------
+# Paths
+# --------------------------------------------------------------------------
+
+logstash_conf_dir: /etc/logstash
+logstash_pipeline_dir: "{{ logstash_conf_dir }}/conf.d"
+logstash_certs_dir: "{{ logstash_conf_dir }}/certs"
+logstash_home: /usr/share/logstash
+logstash_bin_dir: "{{ logstash_home }}/bin"
+logstash_service_name: logstash
+
+logstash_elasticsearch_ca_certificate: "{{ logstash_certs_dir }}/elasticsearch-ca.crt"
+
+# The input's own certificate, key, and the CA that signed it.
+logstash_certificate: "{{ logstash_certs_dir }}/logstash.crt"
+logstash_key: "{{ logstash_certs_dir }}/logstash.key"
+logstash_server_ca_certificate: "{{ logstash_certs_dir }}/ca.crt"
+logstash_ca_certificate_path: "{{ logstash_ca_dir }}/ca.crt"
+
+logstash_keystore_checksum_file: "{{ logstash_conf_dir }}/.ansible-keystore-checksums.json"
+
+# Where `logstash --config.test_and_exit` keeps its data, so a check never
+# touches the data directory of the running Logstash.
+logstash_validate_data_dir: /var/lib/logstash-config-test
+
+# The JVM's temporary directory. JRuby unpacks a native library there and runs
+# it, which fails on a /tmp mounted noexec — what CIS hardening asks for, and
+# what container runtimes do by default — so Logstash gets one of its own.
+logstash_tmp_dir: /var/lib/logstash/tmp
+
+logstash_api_url: "http://{{ logstash_api_host }}:{{ logstash_api_port }}"
+
+# --------------------------------------------------------------------------
+# Elasticsearch, from the inventory
+# --------------------------------------------------------------------------
+
+logstash_elasticsearch_default_node_roles: [master, data, ingest]
+
+logstash_elasticsearch_group_hosts: "{{ groups[logstash_elasticsearch_group] | default([]) }}"
+
+logstash_elasticsearch_group_roles: >-
+  {{ logstash_elasticsearch_group_hosts | map('extract', hostvars)
+     | map(attribute='elasticsearch_node_roles', default=logstash_elasticsearch_default_node_roles) | list }}
+
+logstash_elasticsearch_group_publish_hosts: >-
+  {{ logstash_elasticsearch_group_hosts | map('extract', hostvars) | map(attribute='elasticsearch_publish_host', default='')
+     | zip(logstash_elasticsearch_group_hosts | map('extract', hostvars) | map(attribute='ansible_host', default=''),
+           logstash_elasticsearch_group_hosts)
+     | map('select') | map('first') | list }}
+
+logstash_elasticsearch_group_ports: >-
+  {{ logstash_elasticsearch_group_hosts | map('extract', hostvars)
+     | map(attribute='elasticsearch_http_port', default=9200) | list }}
+
+logstash_elasticsearch_master_hosts: >-
+  {{ logstash_elasticsearch_group_hosts | zip(logstash_elasticsearch_group_roles)
+     | selectattr('1', 'contains', 'master') | map('first') | list }}
+
+# Every node except a dedicated master (one that is master or voting_only and
+# nothing else): Elastic advises against sending client traffic to those.
+logstash_elasticsearch_client_hosts: >-
+  {{ logstash_elasticsearch_group_hosts | zip(logstash_elasticsearch_group_roles)
+     | rejectattr('1', 'subset', ['master', 'voting_only']) | map('first') | list
+     + logstash_elasticsearch_group_hosts | zip(logstash_elasticsearch_group_roles)
+     | selectattr('1', 'equalto', []) | map('first') | list }}
+
+logstash_elasticsearch_inventory_urls: >-
+  {{ logstash_elasticsearch_group_publish_hosts | zip(logstash_elasticsearch_group_ports, logstash_elasticsearch_group_hosts)
+     | selectattr('2', 'in', logstash_elasticsearch_client_hosts)
+     | map('batch', 2) | map('first') | map('join', ':') | map('regex_replace', '^', 'https://') | list }}
+
+# What Logstash connects to: the URLs given, or the inventory's.
+logstash_elasticsearch_urls: >-
+  {{ logstash_elasticsearch_hosts if logstash_elasticsearch_hosts | length > 0 else logstash_elasticsearch_inventory_urls }}
+
+# Where the CA Logstash trusts for Elasticsearch comes from.
+logstash_elasticsearch_ca_source: >-
+  {{ 'file' if logstash_elasticsearch_ca_certificate_file | length > 0
+     else ('ca_host' if logstash_ca_host | length > 0 else 'system') }}
+
+# --------------------------------------------------------------------------
+# Pipelines
+# --------------------------------------------------------------------------
+
+logstash_builtin_pipeline_ids: [elastic-agent, syslog]
+
+# The ready-made pipelines, present or absent as their switches say. The
+# input only takes the CA when it checks client certificates: with
+# ssl_client_authentication "none" it refuses to start with one.
+logstash_builtin_pipelines:
+  - id: elastic-agent
+    state: "{{ 'present' if logstash_beats_enabled | bool else 'absent' }}"
+    config: |
+      input {
+        elastic_agent {
+          port => {{ logstash_beats_port | int }}
+      {% if logstash_beats_ssl_enabled | bool %}
+          ssl_enabled => true
+          ssl_certificate => {{ logstash_certificate | to_json }}
+          ssl_key => {{ logstash_key | to_json }}
+          ssl_client_authentication => {{ logstash_beats_ssl_client_authentication | to_json }}
+      {% if logstash_beats_ssl_client_authentication != 'none' %}
+          ssl_certificate_authorities => [{{ logstash_server_ca_certificate | to_json }}]
+      {% endif %}
+      {% endif %}
+        }
+      }
+      output {
+        {{ logstash_elasticsearch_output | indent(2) }}
+      }
+  - id: syslog
+    state: "{{ 'present' if logstash_syslog_enabled | bool else 'absent' }}"
+    config: |
+      input {
+        syslog {
+          port => {{ logstash_syslog_port | int }}
+        }
+      }
+      output {
+        {{ logstash_elasticsearch_output | indent(2) }}
+      }
+
+# Every pipeline, with state present where it was not given.
+logstash_all_pipelines: >-
+  {{ [{'state': 'present'}] | product(logstash_builtin_pipelines + logstash_pipelines) | map('combine') | list }}
+
+logstash_pipelines_present: "{{ logstash_all_pipelines | selectattr('state', 'equalto', 'present') | list }}"
+logstash_pipelines_absent: "{{ logstash_all_pipelines | selectattr('state', 'equalto', 'absent') | list }}"
+
+# Whether this host needs the input's own certificate.
+logstash_input_tls_needed: "{{ logstash_beats_enabled | bool and logstash_beats_ssl_enabled | bool }}"
+
+# The ports to open and to close: the ready-made inputs' own, and the ones for
+# your pipelines.
+logstash_firewall_open: >-
+  {{ ([{'port': logstash_beats_port, 'proto': 'tcp'}] if logstash_beats_enabled | bool else [])
+     + ([{'port': logstash_syslog_port, 'proto': 'tcp'}, {'port': logstash_syslog_port, 'proto': 'udp'}]
+        if logstash_syslog_enabled | bool else [])
+     + logstash_firewall_ports }}
+logstash_firewall_closed: >-
+  {{ ([{'port': logstash_beats_port, 'proto': 'tcp'}] if not logstash_beats_enabled | bool else [])
+     + ([{'port': logstash_syslog_port, 'proto': 'tcp'}, {'port': logstash_syslog_port, 'proto': 'udp'}]
+        if not logstash_syslog_enabled | bool else []) }}
+
+# What the keystore holds. Pipelines refer to it as ${LOGSTASH_ELASTICSEARCH_PASSWORD}.
+logstash_keystore_settings:
+  LOGSTASH_ELASTICSEARCH_PASSWORD: "{{ logstash_elasticsearch_password }}"
+
+# A ready-made output to the cluster, for pipelines to include as
+# {{ logstash_elasticsearch_output }}. Without an index, Logstash writes to
+# the logs-generic-default data stream, which the logstash_writer role may.
+logstash_elasticsearch_output: |
+  elasticsearch {
+    hosts => {{ logstash_elasticsearch_urls | to_json }}
+    user => {{ logstash_elasticsearch_username | to_json }}
+    password => "${LOGSTASH_ELASTICSEARCH_PASSWORD}"
+    ssl_enabled => true
+    ssl_verification_mode => "full"
+  {% if logstash_elasticsearch_ca_source != 'system' %}
+    ssl_certificate_authorities => [{{ logstash_elasticsearch_ca_certificate | to_json }}]
+  {% endif %}
+  }

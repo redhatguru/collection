@@ -1,0 +1,31 @@
+---
+# The whole Elastic Stack the inventory describes, in the order the components
+# depend on each other: Elasticsearch, Kibana, Logstash, Fleet Server, then the
+# agents. A group that is empty or missing is simply skipped, so the same
+# playbook builds a cluster alone or the full stack.
+#
+#   ansible-playbook -i inventories/lab-elastic/hosts.yml playbooks/elastic-stack.yml
+#
+# Ends with one report for every component this run touched.
+- name: Install and configure the Elasticsearch cluster
+  ansible.builtin.import_playbook: elasticsearch.yml
+
+- name: Install and configure Kibana
+  ansible.builtin.import_playbook: kibana.yml
+
+- name: Install and configure Logstash
+  ansible.builtin.import_playbook: logstash.yml
+
+- name: Install and configure Fleet Server
+  ansible.builtin.import_playbook: fleetserver.yml
+
+- name: Install and configure Elastic Agent
+  ansible.builtin.import_playbook: elastic-agent.yml
+
+- name: Report on the whole Elastic Stack
+  hosts: localhost
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Print the Elastic Stack report"
+      ansible.builtin.import_tasks: tasks/elastic-stack-report.yml

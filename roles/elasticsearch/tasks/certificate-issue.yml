@@ -1,0 +1,92 @@
+---
+# Issues one certificate in the CA host's store: a key, a signing request and
+# a certificate for one component on one host, in
+# <elasticsearch_ca_dir>/issued/<host>/<component>.{key,csr,crt}. One file set
+# per component, so a host that runs several of them has a certificate for
+# each. Everything here runs on the CA host.
+#
+# Inputs:
+#   elasticsearch_issue_host       the inventory name the certificate is for
+#   elasticsearch_issue_component  elasticsearch, kibana, fleetserver, logstash
+#   elasticsearch_issue_names      names and addresses for its subject
+#                                  alternative names (DNS or IP, detected)
+#   elasticsearch_issue_usages     extended key usages
+#
+# The key is PKCS#8, which every Elastic component reads, and Logstash's
+# Beats input requires. A certificate is issued again when its names change,
+# and renewed when less than 30 days are left.
+
+- name: "ALL | Ensure the store directory exists for the host: {{ elasticsearch_issue_host }}"
+  ansible.builtin.file:
+    path: "{{ elasticsearch_ca_dir }}/issued/{{ elasticsearch_issue_host }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  become: true
+  delegate_to: "{{ elasticsearch_ca_host }}"
+
+- name: "ALL | Ensure the private key exists for the host: {{ elasticsearch_issue_host ~ ' ' ~ elasticsearch_issue_component }}"
+  community.crypto.openssl_privatekey:
+    path: "{{ elasticsearch_ca_dir }}/issued/{{ elasticsearch_issue_host }}/{{ elasticsearch_issue_component }}.key"
+    size: "{{ elasticsearch_tls_key_size | int }}"
+    format: pkcs8
+    owner: root
+    group: root
+    mode: "0600"
+  become: true
+  delegate_to: "{{ elasticsearch_ca_host }}"
+
+- name: "ALL | Ensure the signing request carries the current names of the host: {{ elasticsearch_issue_host ~ ' ' ~ elasticsearch_issue_component }}"
+  community.crypto.openssl_csr:
+    path: "{{ elasticsearch_ca_dir }}/issued/{{ elasticsearch_issue_host }}/{{ elasticsearch_issue_component }}.csr"
+    privatekey_path: "{{ elasticsearch_ca_dir }}/issued/{{ elasticsearch_issue_host }}/{{ elasticsearch_issue_component }}.key"
+    common_name: "{{ elasticsearch_issue_host }}"
+    subject_alt_name: >-
+      {{ elasticsearch_issue_names | select | unique
+         | map('regex_replace', '^(([0-9]{1,3}\.){3}[0-9]{1,3}|[0-9a-fA-F:]*:[0-9a-fA-F:]+)$', 'IP:\1')
+         | map('regex_replace', '^(?!IP:)(?!DNS:)(.*)$', 'DNS:\1') | list }}
+    key_usage:
+      - digitalSignature
+      - keyEncipherment
+    extended_key_usage: "{{ elasticsearch_issue_usages }}"
+    owner: root
+    group: root
+    mode: "0600"
+  become: true
+  delegate_to: "{{ elasticsearch_ca_host }}"
+
+- name: "ALL | Check whether the host has a certificate in the store: {{ elasticsearch_issue_host }}"
+  ansible.builtin.stat:
+    path: "{{ elasticsearch_ca_dir }}/issued/{{ elasticsearch_issue_host }}/{{ elasticsearch_issue_component }}.crt"
+  become: true
+  delegate_to: "{{ elasticsearch_ca_host }}"
+  register: elasticsearch_issue_certificate_state
+
+- name: "ALL | Check whether the certificate is still valid for 30 days: {{ elasticsearch_issue_host }}"
+  community.crypto.x509_certificate_info:
+    path: "{{ elasticsearch_ca_dir }}/issued/{{ elasticsearch_issue_host }}/{{ elasticsearch_issue_component }}.crt"
+    valid_at:
+      renewal: "+30d"
+  become: true
+  delegate_to: "{{ elasticsearch_ca_host }}"
+  register: elasticsearch_issue_certificate_info
+  when: elasticsearch_issue_certificate_state.stat.exists
+
+- name: "ALL | Ensure the CA has signed a current certificate for the host: {{ elasticsearch_issue_host ~ ' ' ~ elasticsearch_issue_component }}"
+  community.crypto.x509_certificate:
+    path: "{{ elasticsearch_ca_dir }}/issued/{{ elasticsearch_issue_host }}/{{ elasticsearch_issue_component }}.crt"
+    csr_path: "{{ elasticsearch_ca_dir }}/issued/{{ elasticsearch_issue_host }}/{{ elasticsearch_issue_component }}.csr"
+    privatekey_path: "{{ elasticsearch_ca_dir }}/issued/{{ elasticsearch_issue_host }}/{{ elasticsearch_issue_component }}.key"
+    provider: ownca
+    ownca_path: "{{ elasticsearch_ca_certificate_path }}"
+    ownca_privatekey_path: "{{ elasticsearch_ca_key_path }}"
+    ownca_not_after: "+{{ elasticsearch_tls_days | int }}d"
+    force: >-
+      {{ elasticsearch_issue_certificate_state.stat.exists
+         and not elasticsearch_issue_certificate_info.valid_at.renewal }}
+    owner: root
+    group: root
+    mode: "0644"
+  become: true
+  delegate_to: "{{ elasticsearch_ca_host }}"

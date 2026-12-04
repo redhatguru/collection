@@ -1,0 +1,66 @@
+---
+# Enrolls the agent into Fleet through the Fleet Server, the way Elastic
+# documents it for an agent installed from a DEB or RPM package.
+# `elastic-agent enroll` only takes the enrollment token on its command line,
+# so the task is hidden from Ansible's output; the token is a policy's
+# enrollment key, which only allows enrolling, and Fleet can revoke it.
+# <https://www.elastic.co/docs/reference/fleet/agent-command-reference>
+
+# Whether the agent is enrolled is asked of the agent itself: an enrollment
+# that failed half-way leaves its encrypted Fleet configuration behind without
+# an agent id, and an agent installed before, standalone, says it is not
+# enrolled into Fleet.
+- name: "ALL | Ensure Elastic Agent runs, so it can say whether it is enrolled"
+  ansible.builtin.systemd_service:
+    name: "{{ elastic_agent_service_name }}"
+    state: started
+    enabled: true
+    daemon_reload: true
+  become: true
+
+- name: "ALL | Ask the agent whether it is enrolled"
+  ansible.builtin.command:
+    argv: ["{{ elastic_agent_binary }}", status, --output, json]
+  become: true
+  register: elastic_agent_enrolled_state
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  until: elastic_agent_enrolled_state.rc == 0
+  retries: 12
+  delay: 5
+
+# A standalone agent has an id too, so the id alone does not say the agent
+# is enrolled: it also has to stop saying it is not.
+- name: "ALL | Decide whether the agent has to enroll"
+  ansible.builtin.set_fact:
+    elastic_agent_enroll_needed: >-
+      {{ elastic_agent_agent_status.info.id | default('') | length == 0
+         or elastic_agent_agent_status.FleetMessage | default('Not enrolled') is search('[Nn]ot enrolled')
+         or elastic_agent_force_enroll | bool }}
+  vars:
+    elastic_agent_agent_status: "{{ ((elastic_agent_enrolled_state.stdout | default('', true)) or '{}') | from_json }}"
+
+- name: "ALL | Enroll the agent with the agent policy"
+  ansible.builtin.command:
+    argv: >-
+      {{ [elastic_agent_binary, 'enroll', '--force',
+          '--url=' ~ elastic_agent_fleet_server_url,
+          '--enrollment-token=' ~ elastic_agent_enrollment_token_value]
+         + (['--certificate-authorities=' ~ elastic_agent_ca_certificate]
+            if elastic_agent_elasticsearch_ca_source != 'system' else [])
+         + (['--tag=' ~ elastic_agent_tags | join(',')] if elastic_agent_tags | length > 0 else []) }}
+  become: true
+  changed_when: true
+  no_log: true
+  when: elastic_agent_enroll_needed | bool
+
+- name: "ALL | Ensure Elastic Agent is enabled and running as an enrolled agent"
+  ansible.builtin.systemd_service:
+    name: "{{ elastic_agent_service_name }}"
+    state: started
+    enabled: true
+  become: true
+
+- name: "ALL | Apply any pending restart before the agent is checked"
+  ansible.builtin.meta: flush_handlers

@@ -1,0 +1,18 @@
+# {{ ansible_managed }}
+# Rendered from role variables: edits made on the host are overwritten.
+
+node.name: {{ logstash_node_name | to_json }}
+path.data: /var/lib/logstash
+path.logs: /var/log/logstash
+
+api.enabled: true
+api.http.host: {{ logstash_api_host | to_json }}
+api.http.port: {{ logstash_api_port | int }}
+
+# Pipelines change through this role, which validates them first and then
+# restarts Logstash, so Logstash does not watch its files.
+config.reload.automatic: false
+{% if logstash_settings | length > 0 %}
+
+{{ logstash_settings | to_nice_yaml(indent=2) }}
+{% endif %}

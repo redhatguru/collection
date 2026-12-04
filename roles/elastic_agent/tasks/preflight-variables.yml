@@ -1,0 +1,47 @@
+---
+# Checks on the variables alone: nothing here touches a host.
+
+- name: "ALL | Ensure elastic_agent_version names one exact release this role supports"
+  ansible.builtin.assert:
+    that:
+      - elastic_agent_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+      - elastic_agent_version_major | int >= 9
+    fail_msg: >-
+      elastic_agent_version is '{{ elastic_agent_version }}'. It has to be one
+      exact release of Elastic Agent 9 or later, such as '9.5.7'.
+    quiet: true
+
+- name: "ALL | Ensure the agent knows where Fleet Server and Kibana are"
+  ansible.builtin.assert:
+    that:
+      - elastic_agent_fleet_server_url is match('^https://')
+      - elastic_agent_kibana_api_url is match('^https://')
+    fail_msg: >-
+      The agent would enroll with Fleet Server '{{ elastic_agent_fleet_server_url }}'
+      through Kibana '{{ elastic_agent_kibana_api_url }}'. Put them in the
+      {{ elastic_agent_fleet_server_group }} and {{ elastic_agent_kibana_group }}
+      groups of the inventory, or set elastic_agent_fleet_url and
+      elastic_agent_kibana_url to https:// URLs.
+    quiet: true
+
+- name: "ALL | Ensure the Kibana password is a real one"
+  ansible.builtin.assert:
+    that:
+      - elastic_agent_kibana_password not in elastic_agent_password_placeholders
+      - elastic_agent_kibana_password | length >= 12
+    fail_msg: >-
+      elastic_agent_kibana_password (or elastic_superuser_password) is a
+      placeholder or shorter than 12 characters. Set it from Ansible Vault.
+    quiet: true
+  no_log: "{{ elastic_agent_no_log | bool }}"
+
+- name: "ALL | Ensure the policy id is valid"
+  ansible.builtin.assert:
+    that:
+      - elastic_agent_policy_id is match('^[A-Za-z0-9_-]+$')
+      - elastic_agent_policy_id != elastic_agent_fleet_server_policy_id
+    fail_msg: >-
+      elastic_agent_policy_id is '{{ elastic_agent_policy_id }}'. It is letters,
+      digits, _ and - only, and not the Fleet Server's policy: an ordinary agent
+      on that policy would try to run a Fleet Server.
+    quiet: true

@@ -1,0 +1,130 @@
+---
+# Two agents in containers — Rocky Linux 9 and Ubuntu 26.04, each with
+# systemd as PID 1 — enrolled through a Fleet Server that converge builds
+# first, together with Elasticsearch and Kibana, in one container with their
+# own roles. Only what belongs to a host's kernel is left out (no reboot, no
+# firewall); the VM scenarios test those.
+#
+# converge installs 9.5.6 throughout, idempotence proves a second run neither
+# changes Fleet nor enrolls again, side_effect runs the compatibility check,
+# tries an agent newer than its Fleet Server (which has to be refused), then
+# upgrades the stack and the agents in order. verify checks the agents in
+# Fleet and the data they send.
+dependency:
+  name: galaxy
+driver:
+  name: docker
+platforms:
+  - name: ea-stack
+    image: rockylinux/rockylinux:9
+    dockerfile: ../resources/Dockerfile.j2
+    pre_build_image: false
+    command: /sbin/init
+    cgroupns_mode: host
+    privileged: false
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    tmpfs:
+      - /run
+      - /run/lock
+      - /tmp
+    docker_networks:
+      - name: molecule-elastic-agent
+    networks:
+      - name: molecule-elastic-agent
+    groups:
+      - elasticsearch_cluster
+      - kibana
+      - fleet_server
+  - name: ea-rocky9
+    image: rockylinux/rockylinux:9
+    dockerfile: ../resources/Dockerfile.j2
+    pre_build_image: false
+    command: /sbin/init
+    cgroupns_mode: host
+    privileged: false
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    tmpfs:
+      - /run
+      - /run/lock
+      - /tmp
+    networks:
+      - name: molecule-elastic-agent
+    groups:
+      - elastic_agent
+  - name: ea-ubuntu2604
+    image: ubuntu:26.04
+    dockerfile: ../resources/Dockerfile.j2
+    pre_build_image: false
+    command: /sbin/init
+    cgroupns_mode: host
+    privileged: false
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    tmpfs:
+      - /run
+      - /run/lock
+      - /tmp
+    networks:
+      - name: molecule-elastic-agent
+    groups:
+      - elastic_agent
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_ROLES_PATH: "../../.."
+  playbooks:
+    prepare: ../resources/prepare.yml
+    converge: ../resources/converge.yml
+    side_effect: ../resources/side-effect.yml
+    verify: ../resources/verify.yml
+  # Inline rather than in group_vars files: the scenario sets other roles'
+  # variables too. Containers publish their own name, which Docker's network
+  # resolves, so no host needs an address set. Every password here is
+  # obviously not a secret: it is in a public repository.
+  inventory:
+    group_vars:
+      all:
+        elastic_agent_test_initial_version: 9.5.6
+        elastic_agent_test_target_version: 9.5.7
+        elastic_agent_test_elastic_password: Molecule-elastic-not-a-secret
+      elasticsearch_cluster:
+        elasticsearch_version: 9.5.6
+        elasticsearch_elastic_password: Molecule-elastic-not-a-secret
+        elasticsearch_heap_size: 1g
+        elasticsearch_cluster_name: molecule
+        elasticsearch_validate_retries: 90
+        elasticsearch_upgrade_health_retries: 120
+        elasticsearch_upgrade_health_delay: 5
+      kibana:
+        kibana_version: 9.5.6
+        kibana_elasticsearch_admin_password: Molecule-elastic-not-a-secret
+        kibana_encrypted_saved_objects_key: molecule-saved-objects-key-not-a-secret-0123
+        kibana_security_encryption_key: molecule-security-key-not-a-secret-0123456
+        kibana_reporting_encryption_key: molecule-reporting-key-not-a-secret-012345
+        kibana_validate_retries: 90
+      fleet_server:
+        fleetserver_version: 9.5.6
+        fleetserver_admin_password: Molecule-elastic-not-a-secret
+        fleetserver_validate_retries: 90
+      elastic_agent:
+        elastic_agent_version: 9.5.6
+        elastic_agent_kibana_password: Molecule-elastic-not-a-secret
+        elastic_agent_validate_retries: 90
+verifier:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - cleanup
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - idempotence
+    - side_effect
+    - verify
+    - cleanup
+    - destroy

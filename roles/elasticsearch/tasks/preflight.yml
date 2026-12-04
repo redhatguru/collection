@@ -1,0 +1,79 @@
+---
+# Nothing here changes the host, except to give Ansible on Ubuntu the library
+# it reads the installed packages with.
+
+# A restart recorded by an earlier play of the same run (an upgrade, say) is
+# not this run's business: this run records its own.
+- name: "ALL | Start the run with no restart pending"
+  ansible.builtin.set_fact:
+    elasticsearch_restart_pending: false
+
+- name: "ALL | Ensure the role's variables describe a valid node and cluster"
+  ansible.builtin.import_tasks: preflight-variables.yml
+
+- name: "ALL | Ensure the operating system is one this role supports"
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['os_family'] in elasticsearch_supported_os_families
+      - ansible_facts['distribution'] in elasticsearch_supported_releases
+      - ansible_facts['distribution_major_version'] in elasticsearch_supported_releases[ansible_facts['distribution']]
+    fail_msg: >-
+      {{ inventory_hostname }} runs {{ ansible_facts['distribution'] }}
+      {{ ansible_facts['distribution_version'] }}. This role supports Ubuntu
+      24.04 and 26.04, and RHEL, Rocky Linux and AlmaLinux 9 and 10.
+    quiet: true
+
+- name: "RHEL | Collect the versions of the packages installed on this host"
+  ansible.builtin.package_facts:
+    manager: rpm
+  when: ansible_facts['os_family'] == 'RedHat'
+
+# Ubuntu Server ships it; a minimal installation or a container image does
+# not, and package_facts cannot tell what is installed without it.
+- name: "DEBIAN | Ensure Ansible can read which packages are installed"
+  ansible.builtin.apt:
+    name: python3-apt
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  become: true
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: "DEBIAN | Collect the versions of the packages installed on this host"
+  ansible.builtin.package_facts:
+    manager: apt
+  when: ansible_facts['os_family'] == 'Debian'
+
+# What the report compares against at the end, to tell an install from an
+# upgrade from a run that changed nothing.
+- name: "ALL | Record the release this host started the run with"
+  ansible.builtin.set_fact:
+    elasticsearch_version_before: "{{ elasticsearch_installed_version }}"
+
+- name: "ALL | Ensure the requested release is not a downgrade"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_version is version(elasticsearch_installed_version, '>=')
+    fail_msg: >-
+      {{ inventory_hostname }} runs Elasticsearch
+      {{ elasticsearch_installed_version }} and elasticsearch_version asks for
+      {{ elasticsearch_version }}. Elasticsearch cannot be downgraded: a node
+      that has run a newer release has data the older one cannot read.
+    quiet: true
+  when: elasticsearch_installed_version | length > 0
+
+# Changing elasticsearch_version is not enough to upgrade a running cluster,
+# by design: upgrading every node at once is a full outage, and doing it one
+# node at a time is what playbooks/elastic-upgrade.yml is for.
+- name: "ALL | Ensure a normal run does not upgrade Elasticsearch"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_installed_version | length == 0 or elasticsearch_installed_version == elasticsearch_version
+    fail_msg: >-
+      {{ inventory_hostname }} runs Elasticsearch
+      {{ elasticsearch_installed_version }} and elasticsearch_version asks for
+      {{ elasticsearch_version }}. Upgrades run one node at a time through
+      playbooks/elastic-upgrade.yml with elastic_upgrade_enabled=true. Until
+      then, set elasticsearch_version back to {{ elasticsearch_installed_version }}.
+    quiet: true
+  when: not elasticsearch_upgrading | default(false) | bool

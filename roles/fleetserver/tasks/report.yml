@@ -1,0 +1,52 @@
+---
+# The same layout as the other Elastic roles' reports, and the same facts the
+# central report in playbooks/elastic-stack.yml reads. No token, key or
+# password appears.
+
+- name: "ALL | Record this host's deployment report"
+  ansible.builtin.set_fact:
+    fleetserver_report:
+      component: Fleet Server
+      status: "{{ fleetserver_report_status }}"
+      validation: "{{ 'PASSED' if fleetserver_validated | default(false) | bool else 'FAILED' }}"
+      version: "{{ fleetserver_version }}"
+      previous_version: "{{ fleetserver_version_before | default('', true) }}"
+      url: "{{ fleetserver_url }}"
+      elasticsearch: "{{ fleetserver_elasticsearch_urls }}"
+    fleetserver_report_status_line: >-
+      {{ fleetserver_report_status }}{{ (' from ' ~ fleetserver_version_before) if fleetserver_report_status == 'UPGRADED' else '' }}
+    fleetserver_report_validation_line: >-
+      {{ 'PASSED' if fleetserver_validated | default(false) | bool
+         else 'FAILED' ~ ((' — ' ~ fleetserver_validation_error) if fleetserver_validation_error is defined else '') }}
+  vars:
+    fleetserver_report_status: >-
+      {{ 'INSTALLED' if fleetserver_version_before | length == 0
+         else ('UPGRADED' if fleetserver_version_before != fleetserver_version else 'UNCHANGED') }}
+
+- name: "ALL | Print the Fleet Server deployment report"
+  ansible.builtin.debug:
+    msg:
+      - "===================================================="
+      - "FLEET SERVER DEPLOYMENT REPORT"
+      - "===================================================="
+      - "Installation"
+      - "  Status            : {{ fleetserver_report_status_line }}"
+      - "  Validation        : {{ fleetserver_report_validation_line }}"
+      - "  Host              : {{ inventory_hostname }}"
+      - "  Version           : {{ fleetserver_version }} (Elastic Agent)"
+      - "  Package           : {{ fleetserver_package_name }}, {{ 'held' if fleetserver_package_hold | bool else 'not held' }}"
+      - "Fleet"
+      - "  Fleet Server URL  : {{ fleetserver_url }}"
+      - "  URLs for agents   : {{ fleetserver_host_urls | join(', ') }}"
+      - "  Fleet status      : {{ fleetserver_validate_fleet_status | default('not checked') }}"
+      - "  Enrollment        : {{ fleetserver_validate_enrollment | default('not checked') }}, policy {{ fleetserver_policy_id }}"
+      - "  Kibana            : {{ fleetserver_kibana_api_url }}"
+      - "Connectivity"
+      - "  Elasticsearch     : {{ fleetserver_elasticsearch_urls | join(', ') }}"
+      - "  TLS               : enabled, {{ fleetserver_report_certificates }}"
+      - "  Authentication    : service account elastic/fleet-server, token {{ fleetserver_service_token_name }}"
+      - "  Firewall          : {{ 'managed' if fleetserver_firewall_enabled | bool else 'not managed' }}"
+      - "===================================================="
+  vars:
+    fleetserver_report_certificates: >-
+      {{ 'internal CA on ' ~ fleetserver_ca_host if fleetserver_tls_certificate_source == 'internal-ca' else 'supplied certificate' }}

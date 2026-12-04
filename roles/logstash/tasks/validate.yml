@@ -1,0 +1,65 @@
+---
+# Checks Logstash from the outside: its own API, the pipelines it runs, and
+# the cluster as the user its pipelines write with.
+
+- name: "ALL | Wait for Logstash to run every pipeline"
+  ansible.builtin.uri:
+    url: "{{ logstash_api_url }}/_node/pipelines"
+  register: logstash_validate_pipelines
+  until: >-
+    logstash_validate_pipelines.status == 200
+    and logstash_validate_pipelines.json.pipelines.keys() | sort
+        == logstash_pipelines_present | map(attribute='id') | sort
+  retries: "{{ logstash_validate_retries | int }}"
+  delay: "{{ logstash_validate_delay | int }}"
+  check_mode: false
+
+# Right after a start the health report says "unknown" until Logstash has
+# measured its pipelines for a while; what counts is what it settles on.
+- name: "ALL | Wait for Logstash's health report to settle"
+  ansible.builtin.uri:
+    url: "{{ logstash_api_url }}/_health_report"
+  register: logstash_validate_health
+  until: logstash_validate_health.json.status | default('unknown') in ['green', 'yellow', 'red']
+  retries: "{{ logstash_validate_retries | int }}"
+  delay: "{{ logstash_validate_delay | int }}"
+  failed_when: false
+  check_mode: false
+
+- name: "ALL | Ensure Logstash runs the pinned release, healthy, with exactly the pipelines in the variables"
+  ansible.builtin.assert:
+    that:
+      - logstash_validate_pipelines.json.version == logstash_version
+      - logstash_validate_pipelines.json.pipelines.keys() | sort == logstash_pipelines_present | map(attribute='id') | sort
+      - logstash_validate_health.json.status | default('unknown') in ['green', 'yellow']
+    fail_msg: >-
+      Logstash on {{ inventory_hostname }} reports release
+      {{ logstash_validate_pipelines.json.version }} (pinned:
+      {{ logstash_version }}), health {{ logstash_validate_health.json.status | default('unknown') }}
+      and pipelines {{ logstash_validate_pipelines.json.pipelines.keys() | join(', ') }}.
+    quiet: true
+
+- name: "ALL | Ensure the Elasticsearch user can log in and is no superuser"
+  ansible.builtin.uri:
+    url: "{{ item }}/_security/_authenticate"
+    url_username: "{{ logstash_elasticsearch_username }}"
+    url_password: "{{ logstash_elasticsearch_password }}"
+    force_basic_auth: true
+    ca_path: "{{ logstash_elasticsearch_ca_certificate if logstash_elasticsearch_ca_source != 'system' else omit }}"
+  become: true
+  register: logstash_validate_identity
+  loop: "{{ logstash_elasticsearch_urls }}"
+  check_mode: false
+  no_log: "{{ logstash_no_log | bool }}"
+
+- name: "ALL | Ensure every Elasticsearch URL answered as Logstash's own user"
+  ansible.builtin.assert:
+    that:
+      - logstash_validate_identity.results | map(attribute='json.username') | unique | list == [logstash_elasticsearch_username]
+      - "'superuser' not in logstash_validate_identity.results | map(attribute='json.roles') | flatten"
+    quiet: true
+
+- name: "ALL | Record what the checks found, for the report"
+  ansible.builtin.set_fact:
+    logstash_validated: true
+    logstash_validate_status: "{{ logstash_validate_health.json.status | default('unknown') }}"

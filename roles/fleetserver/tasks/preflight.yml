@@ -1,0 +1,152 @@
+---
+# Nothing here changes the host, except to give Ansible on Ubuntu the library
+# it reads the installed packages with.
+
+- name: "ALL | Ensure the role's variables are complete and valid"
+  ansible.builtin.import_tasks: preflight-variables.yml
+
+- name: "ALL | Ensure the operating system is one this role supports"
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['os_family'] in fleetserver_supported_os_families
+      - ansible_facts['distribution'] in fleetserver_supported_releases
+      - ansible_facts['distribution_major_version'] in fleetserver_supported_releases[ansible_facts['distribution']]
+    fail_msg: >-
+      {{ inventory_hostname }} runs {{ ansible_facts['distribution'] }}
+      {{ ansible_facts['distribution_version'] }}. This role supports Ubuntu
+      24.04 and 26.04, and RHEL, Rocky Linux and AlmaLinux 9 and 10.
+    quiet: true
+
+- name: "RHEL | Collect the versions of the packages installed on this host"
+  ansible.builtin.package_facts:
+    manager: rpm
+  when: ansible_facts['os_family'] == 'RedHat'
+
+# Ubuntu Server ships it; a minimal installation or a container image does
+# not, and package_facts cannot tell what is installed without it.
+- name: "DEBIAN | Ensure Ansible can read which packages are installed"
+  ansible.builtin.apt:
+    name: python3-apt
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  become: true
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: "DEBIAN | Collect the versions of the packages installed on this host"
+  ansible.builtin.package_facts:
+    manager: apt
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: "ALL | Record the release this host started the run with"
+  ansible.builtin.set_fact:
+    fleetserver_version_before: "{{ fleetserver_installed_version }}"
+
+- name: "ALL | Ensure the requested release is not a downgrade"
+  ansible.builtin.assert:
+    that:
+      - fleetserver_version is version(fleetserver_installed_version, '>=')
+    fail_msg: >-
+      {{ inventory_hostname }} runs Elastic Agent
+      {{ fleetserver_installed_version }} and fleetserver_version asks for
+      {{ fleetserver_version }}. The role only moves forward.
+    quiet: true
+  when: fleetserver_installed_version | length > 0
+
+- name: "ALL | Ensure a normal run does not upgrade Fleet Server"
+  ansible.builtin.assert:
+    that:
+      - fleetserver_installed_version | length == 0 or fleetserver_installed_version == fleetserver_version
+    fail_msg: >-
+      {{ inventory_hostname }} runs Elastic Agent
+      {{ fleetserver_installed_version }} and fleetserver_version asks for
+      {{ fleetserver_version }}. Upgrades go through
+      playbooks/elastic-upgrade.yml with elastic_upgrade_enabled=true, after
+      Elasticsearch and Kibana. Until then, set fleetserver_version back to
+      {{ fleetserver_installed_version }}.
+    quiet: true
+  when: not fleetserver_upgrading | default(false) | bool
+
+- name: "ALL | Read the CA certificate Fleet Server will trust"
+  ansible.builtin.include_tasks: ca-read.yml
+  when: fleetserver_elasticsearch_ca_source != 'system'
+
+- name: "ALL | Ask Elasticsearch and Kibana which release they run"
+  block:
+    - name: "ALL | Create a temporary file for the CA certificate"
+      ansible.builtin.tempfile:
+        state: file
+        suffix: .crt
+      register: fleetserver_preflight_ca_file
+      check_mode: false
+      changed_when: false
+      when: fleetserver_elasticsearch_ca_source != 'system'
+
+    - name: "ALL | Write the CA certificate into the temporary file"
+      ansible.builtin.copy:
+        content: "{{ fleetserver_elasticsearch_ca_pem }}"
+        dest: "{{ fleetserver_preflight_ca_file.path }}"
+        mode: "0600"
+      check_mode: false
+      changed_when: false
+      when: fleetserver_elasticsearch_ca_source != 'system'
+
+    - name: "ALL | Ask Elasticsearch and Kibana for their release, trusting only that CA"
+      ansible.builtin.uri:
+        url: "{{ item }}"
+        url_username: "{{ fleetserver_admin_username }}"
+        url_password: "{{ fleetserver_admin_password }}"
+        force_basic_auth: true
+        ca_path: "{{ fleetserver_preflight_ca_file.path if fleetserver_elasticsearch_ca_source != 'system' else omit }}"
+        status_code: [200, 401, 403]
+      register: fleetserver_preflight_versions
+      check_mode: false
+      no_log: "{{ fleetserver_no_log | bool }}"
+      loop:
+        - "{{ fleetserver_elasticsearch_urls | first }}/"
+        - "{{ fleetserver_kibana_api_url }}/api/status"
+  rescue:
+    - name: "ALL | Stop, because Elasticsearch or Kibana is not reachable"
+      ansible.builtin.fail:
+        msg: >-
+          {{ fleetserver_elasticsearch_urls | first }} or
+          {{ fleetserver_kibana_api_url }} could not be reached over TLS from
+          {{ inventory_hostname }}. Both have to run, with certificates the CA
+          vouches for, before Fleet Server can be set up.
+  always:
+    - name: "ALL | Remove the temporary CA file"
+      ansible.builtin.file:
+        path: "{{ fleetserver_preflight_ca_file.path }}"
+        state: absent
+      check_mode: false
+      changed_when: false
+      when: fleetserver_preflight_ca_file.path is defined
+
+- name: "ALL | Ensure the admin credentials work on both"
+  ansible.builtin.assert:
+    that:
+      - fleetserver_preflight_versions.results | map(attribute='status') | unique | list == [200]
+    fail_msg: >-
+      Elasticsearch and Kibana answered
+      {{ fleetserver_preflight_versions.results | map(attribute='status') | join(' and ') }}
+      to {{ fleetserver_admin_username }}. Check fleetserver_admin_username and
+      fleetserver_admin_password.
+    quiet: true
+
+# Elastic: Elasticsearch at the same or a later release than Fleet Server,
+# and so is Kibana, whose Fleet plugin manages it.
+- name: "ALL | Ensure Fleet Server is not newer than Elasticsearch or Kibana"
+  ansible.builtin.assert:
+    that:
+      - fleetserver_elasticsearch_running | split('.') | first == fleetserver_version_major
+      - fleetserver_version is version(fleetserver_elasticsearch_running, '<=')
+      - fleetserver_version is version(fleetserver_kibana_running, '<=')
+    fail_msg: >-
+      Elasticsearch runs {{ fleetserver_elasticsearch_running }}, Kibana
+      {{ fleetserver_kibana_running }}, and fleetserver_version asks for
+      {{ fleetserver_version }}. Fleet Server has to be on the same major
+      release and not newer than either. Upgrade them first.
+    quiet: true
+  vars:
+    fleetserver_elasticsearch_running: "{{ fleetserver_preflight_versions.results[0].json.version.number }}"
+    fleetserver_kibana_running: "{{ fleetserver_preflight_versions.results[1].json.version.number }}"

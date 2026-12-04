@@ -1,0 +1,73 @@
+---
+# A Fleet Server for the Elasticsearch and Kibana in the inventory, or for ones
+# given by URL: check both run a release this Fleet Server works with, install
+# Elastic Agent at the pinned release, give it a certificate, set Fleet up in
+# Kibana through its API, enroll the agent as a Fleet Server with a service
+# account token, and prove Fleet sees it online.
+#
+# Ordinary agents enroll into it with the elastic_agent role. The upgrade is a
+# separate entry point, tasks/upgrade.yml, run by playbooks/elastic-upgrade.yml
+# after Elasticsearch and Kibana.
+
+- name: "ALL | Verify the variables, the host, Elasticsearch and Kibana before changing anything"
+  ansible.builtin.import_tasks: preflight.yml
+  tags: [fleetserver, preflight]
+
+- name: "ALL | Ensure Elastic's package repository is available"
+  ansible.builtin.include_tasks: "repository-{{ ansible_facts['os_family'] }}.yml"
+  tags: [fleetserver, repository]
+
+- name: "ALL | Ensure Elastic Agent is installed at the pinned release and held there"
+  ansible.builtin.include_tasks: "packages-{{ ansible_facts['os_family'] }}.yml"
+  tags: [fleetserver, install]
+
+- name: "ALL | Ensure Elastic Agent is the flavor that includes Fleet Server"
+  ansible.builtin.import_tasks: flavor.yml
+  tags: [fleetserver, install]
+  when: not ansible_check_mode or fleetserver_version_before | length > 0
+
+- name: "ALL | Stop here in check mode on a host where Elastic Agent is not installed yet"
+  ansible.builtin.meta: end_host
+  when: ansible_check_mode and fleetserver_version_before | length == 0
+
+- name: "ALL | Ensure Fleet Server trusts the cluster and serves HTTPS"
+  ansible.builtin.import_tasks: tls.yml
+  tags: [fleetserver, tls]
+
+- name: "ALL | Ensure Fleet is set up in Kibana for this Fleet Server"
+  ansible.builtin.import_tasks: fleet-setup.yml
+  tags: [fleetserver, fleet]
+
+- name: "ALL | Ensure Fleet Server has a service account token Elasticsearch accepts"
+  ansible.builtin.import_tasks: service-token.yml
+  tags: [fleetserver, enroll]
+
+- name: "ALL | Open the host firewall for Fleet Server"
+  ansible.builtin.import_tasks: firewall.yml
+  tags: [fleetserver, firewall]
+  when: fleetserver_firewall_enabled | bool
+
+- name: "ALL | Ensure the agent is enrolled as a Fleet Server and running"
+  ansible.builtin.import_tasks: enroll.yml
+  tags: [fleetserver, enroll]
+
+- name: "ALL | Verify Fleet Server, and report the outcome"
+  tags: [fleetserver, validate, report]
+  block:
+    - name: "ALL | Verify Fleet Server is healthy and online in Fleet"
+      ansible.builtin.import_tasks: validate.yml
+
+    - name: "ALL | Print the Fleet Server deployment report"
+      ansible.builtin.import_tasks: report.yml
+  rescue:
+    - name: "ALL | Record why the checks failed"
+      ansible.builtin.set_fact:
+        fleetserver_validated: false
+        fleetserver_validation_error: "{{ ansible_failed_result.msg | default('see the failed task above') }}"
+
+    - name: "ALL | Print the Fleet Server deployment report with the failed check"
+      ansible.builtin.import_tasks: report.yml
+
+    - name: "ALL | Stop, because the checks failed"
+      ansible.builtin.fail:
+        msg: "Fleet Server on {{ inventory_hostname }} failed its checks: {{ fleetserver_validation_error }}"
