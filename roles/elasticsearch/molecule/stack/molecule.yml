@@ -1,7 +1,7 @@
 ---
 # End to end: the collection's own playbooks, not the roles one by one.
-# converge is playbooks/elastic-stack.yml and side_effect is
-# playbooks/elastic-upgrade.yml, first with --check (a dry run) and then for
+# converge is examples/elkstack/elastic-stack.yml and side_effect is
+# examples/elkstack/elastic-upgrade.yml, first with --check (a dry run) and then for
 # real, on a three-node cluster with Kibana, Logstash, a Fleet Server and an
 # agent, over both supported OS families. Everything is configured through
 # the central elastic_* variables, the way docs/elastic-stack.md describes.
@@ -119,7 +119,7 @@ provisioner:
     ANSIBLE_COLLECTIONS_PATH: "${MOLECULE_EPHEMERAL_DIRECTORY}/collections:${HOME}/.ansible/collections"
   playbooks:
     prepare: ../resources/prepare.yml
-    converge: ../../../../playbooks/elastic-stack.yml
+    converge: ../../../../examples/elkstack/elastic-stack.yml
     side_effect: ../resources/stack/side-effect.yml
     verify: ../resources/stack/verify.yml
   # The central settings and every host's publish address, as an operator's
