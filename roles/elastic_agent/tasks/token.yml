@@ -1,0 +1,54 @@
+---
+# Sets elastic_agent_enrollment_token_value: the token given in the variables,
+# or the active enrollment token Fleet keeps for the policy. Never printed.
+
+- name: "ALL | Read the policy's enrollment tokens from Fleet"
+  ansible.builtin.uri:
+    url: "{{ elastic_agent_kibana_api_url }}/api/fleet/enrollment_api_keys?perPage=1000"
+    headers: "{{ elastic_agent_kibana_headers }}"
+    url_username: "{{ elastic_agent_kibana_username }}"
+    url_password: "{{ elastic_agent_kibana_password }}"
+    force_basic_auth: true
+    timeout: "{{ elastic_agent_fleet_api_timeout | int }}"
+    ca_path: "{{ elastic_agent_api_ca_path }}"
+  become: true
+  run_once: true
+  register: elastic_agent_enrollment_keys
+  no_log: "{{ elastic_agent_no_log | bool }}"
+  when: elastic_agent_enrollment_token | length == 0
+
+- name: "ALL | Ensure the policy has an active enrollment token"
+  ansible.builtin.uri:
+    url: "{{ elastic_agent_kibana_api_url }}/api/fleet/enrollment_api_keys"
+    method: POST
+    body_format: json
+    body:
+      policy_id: "{{ elastic_agent_policy_id }}"
+    headers: "{{ elastic_agent_kibana_headers }}"
+    url_username: "{{ elastic_agent_kibana_username }}"
+    url_password: "{{ elastic_agent_kibana_password }}"
+    force_basic_auth: true
+    timeout: "{{ elastic_agent_fleet_api_timeout | int }}"
+    ca_path: "{{ elastic_agent_api_ca_path }}"
+  become: true
+  run_once: true
+  register: elastic_agent_enrollment_key_created
+  changed_when: true
+  no_log: "{{ elastic_agent_no_log | bool }}"
+  when:
+    - elastic_agent_enrollment_token | length == 0
+    - elastic_agent_policy_keys | length == 0
+  vars:
+    elastic_agent_policy_keys: >-
+      {{ elastic_agent_enrollment_keys.json['items'] | selectattr('policy_id', 'equalto', elastic_agent_policy_id)
+         | selectattr('active') | list }}
+
+- name: "ALL | Remember the enrollment token"
+  ansible.builtin.set_fact:
+    elastic_agent_enrollment_token_value: >-
+      {{ elastic_agent_enrollment_token if elastic_agent_enrollment_token | length > 0
+         else (elastic_agent_enrollment_key_created.json.item.api_key
+               if elastic_agent_enrollment_key_created is not skipped
+               else (elastic_agent_enrollment_keys.json['items'] | selectattr('policy_id', 'equalto', elastic_agent_policy_id)
+                     | selectattr('active') | first).api_key) }}
+  no_log: "{{ elastic_agent_no_log | bool }}"

@@ -1,0 +1,20 @@
+---
+# Elasticsearch first, with its own role, because Kibana's preflight asks the
+# running cluster for its release and its CA before installing anything.
+- name: Build the Elasticsearch node Kibana connects to
+  hosts: elasticsearch_cluster
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Ensure Elasticsearch is installed and secured"
+      ansible.builtin.include_role:
+        name: elasticsearch
+
+- name: Converge
+  hosts: kibana
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Ensure Kibana is installed, connected and available"
+      ansible.builtin.include_role:
+        name: kibana

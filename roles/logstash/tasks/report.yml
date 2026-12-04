@@ -1,0 +1,54 @@
+---
+# The same layout as the other Elastic roles' reports, and the same facts the
+# central report in playbooks/elastic-stack.yml reads. No password appears.
+
+- name: "ALL | Record this host's deployment report"
+  ansible.builtin.set_fact:
+    logstash_report:
+      component: Logstash
+      status: "{{ logstash_report_status }}"
+      validation: "{{ 'PASSED' if logstash_validated | default(false) | bool else 'FAILED' }}"
+      version: "{{ logstash_version }}"
+      previous_version: "{{ logstash_version_before | default('', true) }}"
+      url: "{{ logstash_api_url }}"
+      elasticsearch: "{{ logstash_elasticsearch_urls }}"
+    logstash_report_status_line: >-
+      {{ logstash_report_status }}{{ (' from ' ~ logstash_version_before) if logstash_report_status == 'UPGRADED' else '' }}
+    logstash_report_validation_line: >-
+      {{ 'PASSED' if logstash_validated | default(false) | bool
+         else 'FAILED' ~ ((' — ' ~ logstash_validation_error) if logstash_validation_error is defined else '') }}
+  vars:
+    logstash_report_status: >-
+      {{ 'INSTALLED' if logstash_version_before | length == 0
+         else ('UPGRADED' if logstash_version_before != logstash_version else 'UNCHANGED') }}
+
+- name: "ALL | Print the Logstash deployment report"
+  ansible.builtin.debug:
+    msg: >-
+      {{ ['====================================================',
+          'LOGSTASH DEPLOYMENT REPORT',
+          '====================================================',
+          'Installation',
+          '  Status            : ' ~ logstash_report_status_line,
+          '  Validation        : ' ~ logstash_report_validation_line,
+          '  Host              : ' ~ inventory_hostname,
+          '  Version           : ' ~ logstash_version,
+          '  Package           : ' ~ logstash_package_name ~ (', held' if logstash_package_hold | bool else ', not held'),
+          '  Service status    : ' ~ (logstash_validate_status | default('not checked')),
+          'Inputs',
+          '  Agent and Beats   : ' ~ (('on, port ' ~ logstash_beats_port ~ (', TLS' if logstash_beats_ssl_enabled | bool else ', no TLS'))
+                                       if logstash_beats_enabled | bool else 'off'),
+          '  Syslog            : ' ~ (('on, port ' ~ logstash_syslog_port ~ ' tcp/udp') if logstash_syslog_enabled | bool else 'off'),
+          'Pipelines']
+         + logstash_pipelines_present | map(attribute='id') | map('regex_replace', '^', '  - ') | list
+         + (logstash_pipelines_absent | map(attribute='id') | map('regex_replace', '^(.*)$', '  - \1 (removed)') | list)
+         + ['Connectivity',
+            '  Elasticsearch     : ' ~ logstash_elasticsearch_urls | join(', '),
+            '  User              : ' ~ logstash_elasticsearch_username ~ ' (password in the Logstash keystore)',
+            '  TLS               : enabled, CA ' ~ logstash_elasticsearch_ca_source | replace('ca_host', 'from ' ~ logstash_ca_host),
+            '  Ports opened      : ' ~ logstash_report_inputs,
+            '===================================================='] }}
+  vars:
+    logstash_report_inputs: >-
+      {{ (logstash_firewall_open | map(attribute='port') | unique | join(', ') | default('none', true))
+         if logstash_firewall_enabled | bool else 'firewall not managed' }}

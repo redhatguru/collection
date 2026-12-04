@@ -1,0 +1,54 @@
+---
+- name: Test what the role derives from the inventory
+  hosts: agent01
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Run the variable checks, which also loads the role's variables"
+      ansible.builtin.include_role:
+        name: elastic_agent
+        tasks_from: preflight-variables.yml
+        public: true
+
+    - name: "ALL | Assert the agent finds Fleet Server, Kibana and the CA"
+      ansible.builtin.assert:
+        that:
+          - elastic_agent_fleet_server_url == 'https://10.10.0.41:8220'
+          - elastic_agent_kibana_api_url == 'https://10.10.0.21:5601'
+          - elastic_agent_ca_host == 'es01'
+          - elastic_agent_elasticsearch_ca_source == 'ca_host'
+
+- name: Test what the role refuses
+  hosts: agent01
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Refuse a version that is not one release"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elastic_agent_unit_label: a version that is not one release
+        elastic_agent_version: "9"
+
+    - name: "ALL | Refuse no Fleet Server"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elastic_agent_unit_label: no Fleet Server
+        elastic_agent_fleet_server_group: no_such_group
+
+    - name: "ALL | Refuse a Fleet Server over plain http"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elastic_agent_unit_label: a Fleet Server over plain http
+        elastic_agent_fleet_url: "http://fleet01:8220"
+
+    - name: "ALL | Refuse a placeholder Kibana password"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elastic_agent_unit_label: a placeholder Kibana password
+        elastic_agent_kibana_password: ChangeMe
+
+    - name: "ALL | Refuse the Fleet Server's own policy"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        elastic_agent_unit_label: the Fleet Server's own policy
+        elastic_agent_policy_id: fleet-server-policy

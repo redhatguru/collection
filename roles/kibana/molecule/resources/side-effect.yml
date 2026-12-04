@@ -1,0 +1,74 @@
+---
+# The upgrade order is the point: Kibana may not move past Elasticsearch, so
+# trying that first has to be refused, and doing it in the right order works.
+
+- name: Check the compatibility of the stack's upgrade
+  hosts: elasticsearch_cluster
+  gather_facts: true
+  vars:
+    elasticsearch_version: "{{ kibana_test_target_version }}"
+
+  tasks:
+    - name: "ALL | Check the compatibility of the upgrade before anything is touched"
+      ansible.builtin.include_role:
+        name: elasticsearch
+        tasks_from: upgrade-compatibility.yml
+
+- name: Try to upgrade Kibana ahead of Elasticsearch
+  hosts: kibana
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Try the Kibana upgrade while Elasticsearch still runs the old release"
+      block:
+        - name: "ALL | Upgrade Kibana first"
+          ansible.builtin.include_role:
+            name: kibana
+            tasks_from: upgrade.yml
+          vars:
+            kibana_version: "{{ kibana_test_target_version }}"
+            kibana_upgrade_enabled: true
+
+        - name: "ALL | Record that the role accepted the out-of-order upgrade"
+          ansible.builtin.set_fact:
+            kibana_test_refused_order: false
+      rescue:
+        - name: "ALL | Record that the role refused the out-of-order upgrade"
+          ansible.builtin.set_fact:
+            kibana_test_refused_order: true
+
+    - name: "ALL | Collect the versions of the packages installed on this host"
+      ansible.builtin.package_facts:
+
+    - name: "ALL | Assert the role refused, and Kibana is untouched"
+      ansible.builtin.assert:
+        that:
+          - kibana_test_refused_order
+          - ansible_facts['packages']['kibana'][0]['version'] is match(kibana_test_initial_version | regex_escape ~ '$')
+
+- name: Upgrade Elasticsearch
+  hosts: elasticsearch_cluster
+  serial: 1
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Upgrade this node"
+      ansible.builtin.include_role:
+        name: elasticsearch
+        tasks_from: upgrade.yml
+      vars:
+        elasticsearch_version: "{{ kibana_test_target_version }}"
+        elasticsearch_upgrade_enabled: true
+
+- name: Upgrade Kibana after Elasticsearch
+  hosts: kibana
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Upgrade Kibana on every host together"
+      ansible.builtin.include_role:
+        name: kibana
+        tasks_from: upgrade.yml
+      vars:
+        kibana_version: "{{ kibana_test_target_version }}"
+        kibana_upgrade_enabled: true

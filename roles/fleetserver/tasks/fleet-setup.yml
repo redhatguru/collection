@@ -1,0 +1,140 @@
+---
+# What Elastic's documentation has an operator do in Kibana under Fleet >
+# Settings and Fleet > Agents > Add Fleet Server, done through Kibana's Fleet
+# API instead: the Fleet Server URLs agents are given, the Elasticsearch output
+# they send data to (with the CA to trust), and the policy Fleet Server
+# enrolls with. Each object is only written when it differs from what the
+# variables describe. Once per play: there is one Fleet per Kibana.
+# <https://www.elastic.co/docs/reference/fleet/add-fleet-server-on-prem>
+
+- name: "ALL | Ensure Fleet is set up in Kibana"
+  ansible.builtin.uri:
+    url: "{{ fleetserver_kibana_api_url }}/api/fleet/setup"
+    method: POST
+    headers: "{{ fleetserver_kibana_headers }}"
+    url_username: "{{ fleetserver_admin_username }}"
+    url_password: "{{ fleetserver_admin_password }}"
+    force_basic_auth: true
+    timeout: "{{ fleetserver_fleet_api_timeout | int }}"
+    ca_path: "{{ fleetserver_api_ca_path }}"
+  become: true
+  run_once: true
+  changed_when: false
+  no_log: "{{ fleetserver_no_log | bool }}"
+
+- name: "ALL | Read Fleet's objects the role manages"
+  ansible.builtin.uri:
+    url: "{{ fleetserver_kibana_api_url }}/api/fleet/{{ item }}"
+    headers: "{{ fleetserver_kibana_headers }}"
+    url_username: "{{ fleetserver_admin_username }}"
+    url_password: "{{ fleetserver_admin_password }}"
+    force_basic_auth: true
+    timeout: "{{ fleetserver_fleet_api_timeout | int }}"
+    ca_path: "{{ fleetserver_api_ca_path }}"
+    status_code: [200, 404]
+  become: true
+  run_once: true
+  check_mode: false
+  register: fleetserver_fleet_current
+  no_log: "{{ fleetserver_no_log | bool }}"
+  loop:
+    - "fleet_server_hosts/{{ fleetserver_fleet_server_host_id }}"
+    - "outputs/{{ fleetserver_output_id }}"
+    - "agent_policies/{{ fleetserver_policy_id }}"
+
+- name: "ALL | Describe Fleet's objects as the variables want them"
+  ansible.builtin.set_fact:
+    fleetserver_fleet_server_host_wanted:
+      name: "{{ fleetserver_fleet_server_host_name }}"
+      host_urls: "{{ fleetserver_host_urls }}"
+      is_default: true
+    fleetserver_output_wanted: >-
+      {{ {'hosts': fleetserver_elasticsearch_urls, 'is_default': true, 'is_default_monitoring': true}
+         | combine({'ssl': {'certificate_authorities': [fleetserver_elasticsearch_ca_pem | trim]}}
+                   if fleetserver_elasticsearch_ca_source != 'system' else {}) }}
+  run_once: true
+
+- name: "ALL | Ensure Fleet gives agents the URLs of every Fleet Server"
+  ansible.builtin.uri:
+    url: >-
+      {{ fleetserver_kibana_api_url }}/api/fleet/fleet_server_hosts{{
+         '' if fleetserver_fleet_current.results[0].status == 404 else '/' ~ fleetserver_fleet_server_host_id }}
+    method: "{{ 'POST' if fleetserver_fleet_current.results[0].status == 404 else 'PUT' }}"
+    body_format: json
+    body: >-
+      {{ fleetserver_fleet_server_host_wanted
+         | combine({'id': fleetserver_fleet_server_host_id} if fleetserver_fleet_current.results[0].status == 404 else {}) }}
+    headers: "{{ fleetserver_kibana_headers }}"
+    url_username: "{{ fleetserver_admin_username }}"
+    url_password: "{{ fleetserver_admin_password }}"
+    force_basic_auth: true
+    timeout: "{{ fleetserver_fleet_api_timeout | int }}"
+    ca_path: "{{ fleetserver_api_ca_path }}"
+  become: true
+  run_once: true
+  changed_when: true
+  no_log: "{{ fleetserver_no_log | bool }}"
+  when: >-
+    fleetserver_fleet_current.results[0].status == 404
+    or (fleetserver_fleet_current.results[0].json.item | dict2items
+        | selectattr('key', 'in', fleetserver_fleet_server_host_wanted.keys() | list) | items2dict)
+       != fleetserver_fleet_server_host_wanted
+
+- name: "ALL | Ensure Fleet's Elasticsearch output points at the cluster and trusts its CA"
+  ansible.builtin.uri:
+    url: "{{ fleetserver_kibana_api_url }}/api/fleet/outputs/{{ fleetserver_output_id }}"
+    method: PUT
+    body_format: json
+    body: >-
+      {{ fleetserver_output_wanted
+         | combine({'name': fleetserver_fleet_current.results[1].json.item.name, 'type': 'elasticsearch'}) }}
+    headers: "{{ fleetserver_kibana_headers }}"
+    url_username: "{{ fleetserver_admin_username }}"
+    url_password: "{{ fleetserver_admin_password }}"
+    force_basic_auth: true
+    timeout: "{{ fleetserver_fleet_api_timeout | int }}"
+    ca_path: "{{ fleetserver_api_ca_path }}"
+  become: true
+  run_once: true
+  changed_when: true
+  no_log: "{{ fleetserver_no_log | bool }}"
+  when: >-
+    (fleetserver_fleet_current.results[1].json.item | dict2items
+     | selectattr('key', 'in', fleetserver_output_wanted.keys() | list) | items2dict)
+    != fleetserver_output_wanted
+
+- name: "ALL | Ensure the output named by fleetserver_output_id exists"
+  ansible.builtin.assert:
+    that:
+      - fleetserver_fleet_current.results[1].status == 200
+    fail_msg: >-
+      Fleet has no output '{{ fleetserver_output_id }}'. Kibana creates
+      fleet-default-output itself; set fleetserver_output_id to an output that
+      exists.
+    quiet: true
+  run_once: true
+
+# Monitoring on, so Fleet shows the Fleet Server's own logs and metrics.
+- name: "ALL | Ensure the Fleet Server policy exists"
+  ansible.builtin.uri:
+    url: "{{ fleetserver_kibana_api_url }}/api/fleet/agent_policies?sys_monitoring=true"
+    method: POST
+    body_format: json
+    body:
+      id: "{{ fleetserver_policy_id }}"
+      name: "{{ fleetserver_policy_name }}"
+      namespace: "{{ fleetserver_policy_namespace }}"
+      description: "Fleet Server policy, managed by Ansible"
+      has_fleet_server: true
+      monitoring_enabled: [logs, metrics]
+    headers: "{{ fleetserver_kibana_headers }}"
+    url_username: "{{ fleetserver_admin_username }}"
+    url_password: "{{ fleetserver_admin_password }}"
+    force_basic_auth: true
+    timeout: "{{ fleetserver_fleet_api_timeout | int }}"
+    ca_path: "{{ fleetserver_api_ca_path }}"
+  become: true
+  run_once: true
+  changed_when: true
+  no_log: "{{ fleetserver_no_log | bool }}"
+  when: fleetserver_fleet_current.results[2].status == 404

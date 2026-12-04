@@ -1,0 +1,24 @@
+---
+# Installs Elasticsearch on every host of the elasticsearch_cluster group and
+# forms the cluster the inventory describes: each host's
+# elasticsearch_node_roles decide what it is, and a group of one host is a
+# standalone node.
+#
+#   ansible-playbook -i inventories/lab-elastic/hosts.yml playbooks/elasticsearch.yml
+#
+# A new cluster needs every master-eligible node in the play, because they
+# have to find each other on their first start. Adding a node to a running
+# cluster works with --limit on just that node. Changed nodes are restarted
+# one at a time, waiting for the cluster to recover in between.
+#
+# Variables come from inventory, see inventories/lab-elastic. become is set
+# per task inside the role.
+- name: Install and configure the Elasticsearch cluster
+  hosts: elasticsearch_cluster
+  gather_facts: true
+
+  tasks:
+    # Imported so that --tags reaches the tasks inside it.
+    - name: "ALL | Ensure Elasticsearch is installed, configured, secured and healthy"
+      ansible.builtin.import_role:
+        name: redhatguru.general.elasticsearch

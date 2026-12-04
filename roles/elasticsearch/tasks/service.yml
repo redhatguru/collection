@@ -1,0 +1,45 @@
+---
+- name: "ALL | Ensure Elasticsearch starts at boot"
+  ansible.builtin.systemd_service:
+    name: "{{ elasticsearch_service_name }}"
+    enabled: true
+    daemon_reload: true
+  become: true
+
+- name: "ALL | Check whether Elasticsearch is running"
+  ansible.builtin.command:
+    argv: [systemctl, is-active, "{{ elasticsearch_service_name }}"]
+  register: elasticsearch_service_state
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: "ALL | Collect the restarts this run's changes need"
+  ansible.builtin.meta: flush_handlers
+
+# Every node of a new cluster at once: the master-eligible ones have to find
+# each other to elect a master, and none of them gets anywhere alone.
+- name: "ALL | Ensure Elasticsearch is running"
+  ansible.builtin.systemd_service:
+    name: "{{ elasticsearch_service_name }}"
+    state: started
+  become: true
+  when: elasticsearch_service_state.stdout | trim != 'active'
+
+- name: "ALL | Restart the nodes that need it one at a time, waiting for the cluster in between"
+  ansible.builtin.include_tasks: restart-node.yml
+  loop: >-
+    {{ ansible_play_hosts
+       | select('in', elasticsearch_cluster_hosts)
+       | map('extract', hostvars)
+       | selectattr('elasticsearch_restart_pending', 'defined')
+       | selectattr('elasticsearch_restart_pending')
+       | selectattr('elasticsearch_service_state.stdout', 'equalto', 'active')
+       | map(attribute='inventory_hostname') | list }}
+  loop_control:
+    loop_var: elasticsearch_restart_host
+  when: elasticsearch_is_play_leader | bool
+
+- name: "ALL | Record that no restart is pending any more"
+  ansible.builtin.set_fact:
+    elasticsearch_restart_pending: false

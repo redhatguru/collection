@@ -1,0 +1,56 @@
+---
+# The upgrade in Elastic's order: Elasticsearch, Kibana, then the Fleet
+# Servers one at a time.
+
+- name: Check the compatibility of the stack's upgrade
+  hosts: elasticsearch_cluster
+  gather_facts: true
+  vars:
+    elasticsearch_version: "{{ fleetserver_test_target_version }}"
+
+  tasks:
+    - name: "ALL | Check the compatibility of the upgrade before anything is touched"
+      ansible.builtin.include_role:
+        name: elasticsearch
+        tasks_from: upgrade-compatibility.yml
+
+- name: Upgrade Elasticsearch
+  hosts: elasticsearch_cluster
+  serial: 1
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Upgrade this node"
+      ansible.builtin.include_role:
+        name: elasticsearch
+        tasks_from: upgrade.yml
+      vars:
+        elasticsearch_version: "{{ fleetserver_test_target_version }}"
+        elasticsearch_upgrade_enabled: true
+
+- name: Upgrade Kibana
+  hosts: kibana
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Upgrade Kibana"
+      ansible.builtin.include_role:
+        name: kibana
+        tasks_from: upgrade.yml
+      vars:
+        kibana_version: "{{ fleetserver_test_target_version }}"
+        kibana_upgrade_enabled: true
+
+- name: Upgrade the Fleet Servers one at a time
+  hosts: fleet_server
+  serial: 1
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Upgrade this Fleet Server"
+      ansible.builtin.include_role:
+        name: fleetserver
+        tasks_from: upgrade.yml
+      vars:
+        fleetserver_version: "{{ fleetserver_test_target_version }}"
+        fleetserver_upgrade_enabled: true

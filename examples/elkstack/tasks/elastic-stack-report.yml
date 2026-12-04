@@ -1,0 +1,38 @@
+---
+# One line per host and component, from the *_report facts each role leaves
+# behind, so a run over the whole stack ends with one overview. A component
+# that failed its checks says FAILED here too. Nothing secret is in those
+# facts.
+
+- name: "ALL | Collect the reports every Elastic role left behind"
+  ansible.builtin.set_fact:
+    elastic_stack_report_lines: >-
+      {{ elastic_stack_report_lines | default([])
+         + [item.0 ~ ' | ' ~ (hostvars[item.0][item.1].component ~ ' ' * 14)[:14]
+            ~ ' | ' ~ (hostvars[item.0][item.1].status ~ ' ' * 9)[:9]
+            ~ ' | ' ~ hostvars[item.0][item.1].validation
+            ~ ' | ' ~ hostvars[item.0][item.1].version
+            ~ ' | ' ~ hostvars[item.0][item.1].url] }}
+  loop: >-
+    {{ groups['all'] | product(['elasticsearch_report', 'kibana_report', 'logstash_report',
+                                'fleetserver_report', 'elastic_agent_report']) | list }}
+  loop_control:
+    label: "{{ item.0 }}"
+  when: hostvars[item.0][item.1] is defined
+
+- name: "ALL | Print the Elastic Stack report"
+  ansible.builtin.debug:
+    msg: >-
+      {{ ['====================================================',
+          'ELASTIC STACK REPORT',
+          '====================================================',
+          'Host | Component | Status | Checks | Version | URL']
+         + elastic_stack_report_lines | default(['No Elastic component was deployed in this run.'])
+         + ['===================================================='] }}
+
+- name: "ALL | Ensure every component passed its checks"
+  ansible.builtin.assert:
+    that:
+      - elastic_stack_report_lines | default([]) | select('search', '\| FAILED \|') | list | length == 0
+    fail_msg: "At least one component failed its checks; see the report above."
+    quiet: true

@@ -1,0 +1,178 @@
+---
+- name: Test what the role derives and renders
+  hosts: logstash01
+  gather_facts: false
+  vars:
+    logstash_pipelines:
+      - id: custom-beats
+        workers: 2
+        batch_size: 250
+        config: |
+          input { beats { port => 5044 } }
+          output {
+            {{ logstash_elasticsearch_output | indent(2) }}
+          }
+      - id: custom-syslog
+        queue_type: persisted
+        settings:
+          pipeline.ecs_compatibility: v8
+        config: |
+          input { syslog { port => 5514 } }
+          output { stdout {} }
+      - id: retired
+        state: absent
+
+  tasks:
+    - name: "ALL | Run the variable checks, which also loads the role's variables"
+      ansible.builtin.include_role:
+        name: logstash
+        tasks_from: preflight-variables.yml
+        public: true
+
+    - name: "ALL | Assert Logstash finds the cluster and sorts the pipelines"
+      ansible.builtin.assert:
+        that:
+          - logstash_elasticsearch_urls == ['https://10.10.0.11:9200', 'https://10.10.0.12:9200']
+          - logstash_ca_host == 'es01'
+          - logstash_pipelines_present | map(attribute='id') | list == ['elastic-agent', 'custom-beats', 'custom-syslog']
+          - logstash_pipelines_absent | map(attribute='id') | list == ['syslog', 'retired']
+          - "logstash_firewall_open == [{'port': 5044, 'proto': 'tcp'}]"
+          - "logstash_firewall_closed == [{'port': 5514, 'proto': 'tcp'}, {'port': 5514, 'proto': 'udp'}]"
+          - logstash_input_tls_needed | bool
+
+    - name: "ALL | Assert the ready-made output writes to every node over verified TLS without the password"
+      ansible.builtin.assert:
+        that:
+          - logstash_elasticsearch_output is search('hosts => \["https://10.10.0.11:9200", "https://10.10.0.12:9200"\]')
+          - logstash_elasticsearch_output is search('password => "\$\{LOGSTASH_ELASTICSEARCH_PASSWORD\}"')
+          - logstash_elasticsearch_output is search('ssl_certificate_authorities => \["/etc/logstash/certs/elasticsearch-ca.crt"\]')
+          - logstash_elasticsearch_output is search('ssl_verification_mode => "full"')
+          - logstash_elasticsearch_output is not search('UnitTestPassword')
+
+    - name: "ALL | Render logstash.yml and pipelines.yml"
+      ansible.builtin.include_role:
+        name: logstash
+        tasks_from: config-render.yml
+
+    - name: "ALL | Assert pipelines.yml lists the present pipelines with their settings"
+      ansible.builtin.assert:
+        that:
+          - logstash_rendered_pipelines | length == 3
+          - logstash_rendered_pipelines[0]['path.config'] == '/etc/logstash/conf.d/elastic-agent.conf'
+          - logstash_rendered_pipelines[1]['path.config'] == '/etc/logstash/conf.d/custom-beats.conf'
+          - logstash_rendered_pipelines[1]['pipeline.workers'] == 2
+          - logstash_rendered_pipelines[1]['pipeline.batch.size'] == 250
+          - logstash_rendered_pipelines[2]['queue.type'] == 'persisted'
+          - logstash_rendered_pipelines[2]['pipeline.ecs_compatibility'] == 'v8'
+
+    - name: "ALL | Assert the Elastic Agent input serves TLS with the issued certificate"
+      ansible.builtin.assert:
+        that:
+          - logstash_pipelines_present[0].config is search('elastic_agent \\{')
+          - logstash_pipelines_present[0].config is search('ssl_certificate => "/etc/logstash/certs/logstash.crt"')
+          - logstash_pipelines_present[0].config is search('ssl_key => "/etc/logstash/certs/logstash.key"')
+          - logstash_pipelines_present[0].config is search('ssl_client_authentication => "none"')
+          - logstash_pipelines_present[0].config is not search('/etc/logstash/certs/ca.crt')
+
+- name: Test the input switches
+  hosts: logstash01
+  gather_facts: false
+  vars:
+    logstash_syslog_enabled: true
+    logstash_beats_enabled: false
+
+  tasks:
+    - name: "ALL | Load the role's variables with syslog on and the Elastic Agent input off"
+      ansible.builtin.include_role:
+        name: logstash
+        tasks_from: preflight-variables.yml
+        public: true
+
+    - name: "ALL | Assert syslog runs on TCP and UDP and the agent input and its port are gone"
+      ansible.builtin.assert:
+        that:
+          - logstash_pipelines_present | map(attribute='id') | list == ['syslog']
+          - logstash_pipelines_absent | map(attribute='id') | list == ['elastic-agent']
+          - "logstash_firewall_open == [{'port': 5514, 'proto': 'tcp'}, {'port': 5514, 'proto': 'udp'}]"
+          - "logstash_firewall_closed == [{'port': 5044, 'proto': 'tcp'}]"
+          - not logstash_input_tls_needed | bool
+          - logstash_pipelines_present[0].config is search('syslog \\{')
+          - logstash_rendered_settings['api.http.host'] == '127.0.0.1'
+
+- name: Test what the role refuses
+  hosts: logstash01
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Refuse writing as the elastic superuser"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        logstash_unit_label: writing as the elastic superuser
+        logstash_elasticsearch_username: elastic
+
+    - name: "ALL | Refuse a placeholder password"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        logstash_unit_label: a placeholder password
+        logstash_elasticsearch_password: "ChangeMe123!"
+
+    - name: "ALL | Refuse two pipelines with one id"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        logstash_unit_label: two pipelines with one id
+        logstash_pipelines: [{id: main, config: "input {}"}, {id: main, config: "input {}"}]
+
+    - name: "ALL | Refuse a pipeline id with a path in it"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        logstash_unit_label: a pipeline id with a path in it
+        logstash_pipelines: [{id: "../etc/passwd", config: "input {}"}]
+
+    - name: "ALL | Refuse a present pipeline without a configuration"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        logstash_unit_label: a present pipeline without a configuration
+        logstash_pipelines: [{id: main}]
+
+    - name: "ALL | Refuse an unknown pipeline state"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        logstash_unit_label: an unknown pipeline state
+        logstash_pipelines: [{id: main, config: "input {}", state: disabled}]
+
+    - name: "ALL | Refuse an Elasticsearch over plain http"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        logstash_unit_label: an Elasticsearch over plain http
+        logstash_elasticsearch_hosts: ["http://es01:9200"]
+
+    - name: "ALL | Refuse an own pipeline under a ready-made pipeline's id"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        logstash_unit_label: an own pipeline under a ready-made pipeline's id
+        logstash_pipelines: [{id: syslog, config: "input {}"}]
+
+    - name: "ALL | Refuse a privileged syslog port"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        logstash_unit_label: a privileged syslog port
+        logstash_syslog_port: 514
+
+    - name: "ALL | Refuse an unknown client authentication mode"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        logstash_unit_label: an unknown client authentication mode
+        logstash_beats_ssl_client_authentication: sometimes
+
+    - name: "ALL | Refuse both inputs off and no own pipeline"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        logstash_unit_label: both inputs off and no own pipeline
+        logstash_beats_enabled: false
+        logstash_pipelines: []
+
+    - name: "ALL | Refuse a plugin entry without a name"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        logstash_unit_label: a plugin entry without a name
+        logstash_plugins: [{state: absent}]

@@ -1,0 +1,54 @@
+---
+# Every Elastic role in this collection writes this same repository under the
+# same name, so a host that runs several components has one Elastic source,
+# not one per role.
+
+- name: "DEBIAN | Ensure the packages the role needs are installed"
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - python3-cryptography
+      - python3-debian
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  become: true
+
+- name: "DEBIAN | Ensure the keyring directory for third-party apt repositories exists"
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  become: true
+
+- name: "DEBIAN | Ensure the Elastic package signing key is installed"
+  ansible.builtin.get_url:
+    url: "{{ fleetserver_repository_key_url }}"
+    dest: /etc/apt/keyrings/elastic.asc
+    owner: root
+    group: root
+    mode: "0644"
+  become: true
+  register: fleetserver_repository_key
+
+- name: "DEBIAN | Ensure the Elastic package repository for this major release is configured"
+  ansible.builtin.deb822_repository:
+    name: elastic
+    types: [deb]
+    uris: "{{ fleetserver_apt_repository_url }}"
+    suites: stable
+    components: main
+    signed_by: /etc/apt/keyrings/elastic.asc
+    enabled: true
+    state: present
+  become: true
+  register: fleetserver_repository_source
+
+- name: "DEBIAN | Refresh the package lists so the Elastic repository is readable"
+  ansible.builtin.apt:
+    update_cache: true
+  become: true
+  when: fleetserver_repository_source is changed or fleetserver_repository_key is changed

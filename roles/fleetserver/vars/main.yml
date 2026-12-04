@@ -1,0 +1,157 @@
+---
+# vars file for fleetserver
+#
+# Values the role derives rather than accepts. Elasticsearch, Kibana and the
+# other Fleet Server hosts are read from the inventory the way their own roles
+# read them.
+
+fleetserver_supported_os_families:
+  - Debian
+  - RedHat
+
+fleetserver_supported_releases:
+  Ubuntu: ["24", "26"]
+  RedHat: ["9", "10"]
+  Rocky: ["9", "10"]
+  AlmaLinux: ["9", "10"]
+
+fleetserver_password_placeholders:
+  - "ChangeMe"
+  - "ChangeMe123!"
+  - "changeme"
+
+# --------------------------------------------------------------------------
+# Release
+# --------------------------------------------------------------------------
+
+fleetserver_version_major: "{{ fleetserver_version | string | split('.') | first }}"
+
+fleetserver_package_name: elastic-agent
+fleetserver_package_spec: >-
+  {{ fleetserver_package_name ~ ('-' if ansible_facts['os_family'] == 'RedHat' else '=') ~ fleetserver_version }}
+
+fleetserver_installed_version: >-
+  {{ (ansible_facts['packages'][fleetserver_package_name] | default([]) | first | default({})).version | default('')
+     | regex_search('[0-9]+\.[0-9]+\.[0-9]+') | default('', true) }}
+
+# --------------------------------------------------------------------------
+# Paths
+# --------------------------------------------------------------------------
+
+fleetserver_conf_dir: /etc/elastic-agent
+fleetserver_certs_dir: "{{ fleetserver_conf_dir }}/certs"
+fleetserver_service_name: elastic-agent
+fleetserver_agent_binary: /usr/bin/elastic-agent
+
+fleetserver_certificate: "{{ fleetserver_certs_dir }}/fleet-server.crt"
+fleetserver_key: "{{ fleetserver_certs_dir }}/fleet-server.key"
+fleetserver_ca_certificate: "{{ fleetserver_certs_dir }}/ca.crt"
+fleetserver_server_ca_certificate: "{{ fleetserver_ca_certificate }}"
+fleetserver_elasticsearch_ca_certificate: "{{ fleetserver_certs_dir }}/elasticsearch-ca.crt"
+fleetserver_service_token_file: "{{ fleetserver_conf_dir }}/.fleet-server-service-token"
+
+# The package's record of which flavor it installed.
+fleetserver_flavor_file: /var/lib/elastic-agent/.flavor
+
+fleetserver_ca_certificate_path: "{{ fleetserver_ca_dir }}/ca.crt"
+
+fleetserver_local_url: "https://localhost:{{ fleetserver_port }}"
+
+# --------------------------------------------------------------------------
+# Elasticsearch, from the inventory
+# --------------------------------------------------------------------------
+
+fleetserver_elasticsearch_default_node_roles: [master, data, ingest]
+
+fleetserver_elasticsearch_group_hosts: "{{ groups[fleetserver_elasticsearch_group] | default([]) }}"
+
+fleetserver_elasticsearch_group_roles: >-
+  {{ fleetserver_elasticsearch_group_hosts | map('extract', hostvars)
+     | map(attribute='elasticsearch_node_roles', default=fleetserver_elasticsearch_default_node_roles) | list }}
+
+fleetserver_elasticsearch_group_publish_hosts: >-
+  {{ fleetserver_elasticsearch_group_hosts | map('extract', hostvars) | map(attribute='elasticsearch_publish_host', default='')
+     | zip(fleetserver_elasticsearch_group_hosts | map('extract', hostvars) | map(attribute='ansible_host', default=''),
+           fleetserver_elasticsearch_group_hosts)
+     | map('select') | map('first') | list }}
+
+fleetserver_elasticsearch_group_ports: >-
+  {{ fleetserver_elasticsearch_group_hosts | map('extract', hostvars)
+     | map(attribute='elasticsearch_http_port', default=9200) | list }}
+
+fleetserver_elasticsearch_master_hosts: >-
+  {{ fleetserver_elasticsearch_group_hosts | zip(fleetserver_elasticsearch_group_roles)
+     | selectattr('1', 'contains', 'master') | map('first') | list }}
+
+# Every node except a dedicated master (one that is master or voting_only and
+# nothing else): Elastic advises against sending client traffic to those.
+fleetserver_elasticsearch_client_hosts: >-
+  {{ fleetserver_elasticsearch_group_hosts | zip(fleetserver_elasticsearch_group_roles)
+     | rejectattr('1', 'subset', ['master', 'voting_only']) | map('first') | list
+     + fleetserver_elasticsearch_group_hosts | zip(fleetserver_elasticsearch_group_roles)
+     | selectattr('1', 'equalto', []) | map('first') | list }}
+
+fleetserver_elasticsearch_inventory_urls: >-
+  {{ fleetserver_elasticsearch_group_publish_hosts | zip(fleetserver_elasticsearch_group_ports, fleetserver_elasticsearch_group_hosts)
+     | selectattr('2', 'in', fleetserver_elasticsearch_client_hosts)
+     | map('batch', 2) | map('first') | map('join', ':') | map('regex_replace', '^', 'https://') | list }}
+
+# What Fleet Server connects to: the URLs given, or the inventory's.
+fleetserver_elasticsearch_urls: >-
+  {{ fleetserver_elasticsearch_hosts if fleetserver_elasticsearch_hosts | length > 0 else fleetserver_elasticsearch_inventory_urls }}
+
+fleetserver_elasticsearch_ca_source: >-
+  {{ 'file' if fleetserver_elasticsearch_ca_certificate_file | length > 0
+     else ('ca_host' if fleetserver_ca_host | length > 0 else 'system') }}
+
+# The CA bundle every API call from this host trusts: the cluster's CA, or the
+# operating system's bundle for a publicly signed Elasticsearch and Kibana.
+fleetserver_api_ca_path: >-
+  {{ fleetserver_elasticsearch_ca_certificate if fleetserver_elasticsearch_ca_source != 'system'
+     else ('/etc/pki/tls/certs/ca-bundle.crt' if ansible_facts['os_family'] == 'RedHat' else '/etc/ssl/certs/ca-certificates.crt') }}
+
+# --------------------------------------------------------------------------
+# Kibana and the Fleet Server hosts, from the inventory
+# --------------------------------------------------------------------------
+
+fleetserver_kibana_group_hosts: "{{ groups[fleetserver_kibana_group] | default([]) }}"
+
+fleetserver_kibana_inventory_urls: >-
+  {{ fleetserver_kibana_group_hosts | map('extract', hostvars) | map(attribute='kibana_publish_host', default='')
+     | zip(fleetserver_kibana_group_hosts | map('extract', hostvars) | map(attribute='ansible_host', default=''),
+           fleetserver_kibana_group_hosts)
+     | map('select') | map('first')
+     | zip(fleetserver_kibana_group_hosts | map('extract', hostvars) | map(attribute='kibana_port', default=5601))
+     | map('join', ':') | map('regex_replace', '^', 'https://') | list }}
+
+fleetserver_kibana_api_url: >-
+  {{ fleetserver_kibana_url if fleetserver_kibana_url | length > 0
+     else fleetserver_kibana_inventory_urls | first | default('') }}
+
+fleetserver_group_hosts: "{{ groups[fleetserver_group] | default([inventory_hostname]) }}"
+
+fleetserver_inventory_urls: >-
+  {{ fleetserver_group_hosts
+     | map('extract', dict(fleetserver_group_hosts
+                           | zip(fleetserver_group_hosts | map('extract', hostvars)
+                                 | map(attribute='fleetserver_publish_host', default='')
+                                 | zip(fleetserver_group_hosts | map('extract', hostvars) | map(attribute='ansible_host', default=''),
+                                       fleetserver_group_hosts)
+                                 | map('select') | map('first')))
+                      | combine({inventory_hostname: fleetserver_publish_host}))
+     | zip(fleetserver_group_hosts | map('extract', hostvars) | map(attribute='fleetserver_port', default=8220))
+     | map('join', ':') | map('regex_replace', '^', 'https://') | list }}
+
+fleetserver_host_urls: "{{ fleetserver_urls if fleetserver_urls | length > 0 else fleetserver_inventory_urls }}"
+
+# This host's own URL, the one it enrolls with and its certificate names.
+fleetserver_url: "https://{{ fleetserver_publish_host }}:{{ fleetserver_port }}"
+
+# --------------------------------------------------------------------------
+# TLS
+# --------------------------------------------------------------------------
+
+# Every Fleet API call needs this header, and the Fleet API is versioned.
+fleetserver_kibana_headers:
+  kbn-xsrf: "true"
+  Elastic-Api-Version: "2023-10-31"

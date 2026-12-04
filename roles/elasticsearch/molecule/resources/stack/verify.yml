@@ -1,0 +1,82 @@
+---
+# The stack as a whole, after the upgrade: every component on the target
+# release, Fleet seeing the Fleet Server and the agent online, and data from
+# the agent in Elasticsearch.
+
+- name: Verify every component runs the target release
+  hosts: all
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Collect the versions of the packages installed on this host"
+      ansible.builtin.package_facts:
+
+    - name: "ALL | Assert this host's Elastic package is the target release"
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['packages'][elasticsearch_stack_test_package][0]['version'] is search(elastic_test_target_version | regex_escape)
+      vars:
+        elasticsearch_stack_test_package: >-
+          {{ 'elasticsearch' if 'elasticsearch_cluster' in group_names
+             else 'kibana' if 'kibana' in group_names
+             else 'logstash' if 'logstash' in group_names
+             else 'elastic-agent' }}
+
+- name: Verify the cluster, Fleet and the data
+  hosts: st-es01
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Read the cluster's health"
+      ansible.builtin.uri:
+        url: "https://localhost:9200/_cluster/health"
+        url_username: elastic
+        url_password: "{{ elastic_superuser_password }}"
+        force_basic_auth: true
+        ca_path: /etc/elasticsearch/certs/ca.crt
+      become: true
+      register: elasticsearch_stack_test_health
+
+    - name: "ALL | Read the agents Fleet knows"
+      ansible.builtin.uri:
+        url: "https://10.10.46.21:5601/api/fleet/agents?perPage=100"
+        headers:
+          kbn-xsrf: "true"
+        url_username: elastic
+        url_password: "{{ elastic_superuser_password }}"
+        force_basic_auth: true
+        ca_path: /etc/elasticsearch/certs/ca.crt
+      become: true
+      register: elasticsearch_stack_test_agents
+      until: >-
+        elasticsearch_stack_test_agents.json['items'] | selectattr('status', 'equalto', 'online')
+        | selectattr('agent.version', 'equalto', elastic_test_target_version) | list | length == 2
+      retries: 30
+      delay: 10
+
+    - name: "ALL | Wait for the agent's system metrics in Elasticsearch"
+      ansible.builtin.uri:
+        url: "https://localhost:9200/metrics-system.cpu-default/_count"
+        method: POST
+        body_format: json
+        body:
+          query:
+            term:
+              host.name: st-agent
+        url_username: elastic
+        url_password: "{{ elastic_superuser_password }}"
+        force_basic_auth: true
+        ca_path: /etc/elasticsearch/certs/ca.crt
+        status_code: [200, 404]
+      become: true
+      register: elasticsearch_stack_test_metrics
+      until: elasticsearch_stack_test_metrics.status == 200 and elasticsearch_stack_test_metrics.json.count > 0
+      retries: 30
+      delay: 10
+
+    - name: "ALL | Assert a green three-node cluster that receives the agent's data"
+      ansible.builtin.assert:
+        that:
+          - elasticsearch_stack_test_health.json.status == 'green'
+          - elasticsearch_stack_test_health.json.number_of_nodes == 3
+          - elasticsearch_stack_test_metrics.json.count > 0

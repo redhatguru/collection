@@ -1,0 +1,39 @@
+---
+# Shared test configuration for the default and cluster scenarios.
+#
+# Every password here is obviously not a secret: it is in a public repository.
+
+# The release converge installs, and the one side_effect upgrades to. Both
+# stay in Elastic's repository for good, so they can be written down.
+elasticsearch_test_initial_version: "9.5.6"
+elasticsearch_test_target_version: "9.5.7"
+elasticsearch_version: "{{ elasticsearch_test_initial_version }}"
+
+elasticsearch_elastic_password: "Molecule-elastic-not-a-secret"
+elasticsearch_cluster_name: molecule
+
+# Sized for a test VM.
+elasticsearch_heap_size: "512m"
+
+elasticsearch_roles:
+  - name: molecule_reader
+    cluster: [monitor]
+    indices:
+      - names: ["molecule-*"]
+        privileges: [read, view_index_metadata]
+
+elasticsearch_users:
+  - username: logstash_internal
+    password: "Molecule-logstash-not-a-secret"
+    roles: [logstash_writer]
+  - username: molecule_reader
+    password: "Molecule-reader-not-a-secret"
+    roles: [molecule_reader]
+    full_name: Molecule reader
+
+# Cluster-wide health is waited for with these; a 2-CPU VM recovering shards
+# is slower than production hardware.
+elasticsearch_validate_retries: 90
+elasticsearch_validate_delay: 5
+elasticsearch_upgrade_health_retries: 120
+elasticsearch_upgrade_health_delay: 5

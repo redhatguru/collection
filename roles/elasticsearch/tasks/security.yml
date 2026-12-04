@@ -1,0 +1,23 @@
+---
+# Roles before users, because a user can only be given a role that exists.
+# Everything here goes through one node's API, once for the whole cluster, as
+# the elastic user. A role or user that is not in the variables is left alone.
+
+- name: "ALL | Ensure every role the variables describe exists as described"
+  ansible.builtin.include_tasks: security-role.yml
+  loop: >-
+    {{ ([elasticsearch_logstash_writer_role] if elasticsearch_logstash_writer_role_enabled | bool
+        and elasticsearch_logstash_writer_role.name not in elasticsearch_roles | map(attribute='name') | list
+        else []) + elasticsearch_roles }}
+  loop_control:
+    loop_var: elasticsearch_role
+    label: "{{ elasticsearch_role.name }}"
+  when: elasticsearch_is_play_leader | bool
+
+- name: "ALL | Ensure every user the variables describe exists as described"
+  ansible.builtin.include_tasks: security-user.yml
+  loop: "{{ elasticsearch_users }}"
+  loop_control:
+    loop_var: elasticsearch_user
+    label: "{{ elasticsearch_user.username }}"
+  when: elasticsearch_is_play_leader | bool

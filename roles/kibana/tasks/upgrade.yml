@@ -1,0 +1,112 @@
+---
+# Moves Kibana to kibana_version. playbooks/elastic-upgrade.yml runs this
+# after every Elasticsearch node is upgraded, on all Kibana hosts at once:
+# Elastic requires every Kibana instance to be stopped before any of them
+# starts on the new release, because the new release migrates the saved
+# objects all instances share. The tasks below run in lockstep across the
+# play's hosts, so every instance is stopped before the first is upgraded.
+#
+# The preflight checks again that Elasticsearch already runs a release this
+# Kibana works with, which is what keeps the upgrade order. Run in check mode,
+# this prints what it would do and stops.
+
+- name: "ALL | Ensure the upgrade was asked for deliberately"
+  ansible.builtin.assert:
+    that:
+      - kibana_upgrade_enabled | bool
+    fail_msg: >-
+      kibana_upgrade_enabled (or elastic_upgrade_enabled) is false. A Kibana
+      upgrade migrates saved objects and cannot be rolled back, so it only
+      happens when it is asked for.
+    quiet: true
+  when: not ansible_check_mode
+
+# The compatibility check of the whole stack runs first, in
+# playbooks/elastic-upgrade.yml, on the cluster in the inventory. Against an
+# Elasticsearch outside the inventory there is nothing to run it on, and this
+# component's own preflight below asks the running cluster instead.
+- name: "ALL | Ensure the stack passed the compatibility check first"
+  ansible.builtin.assert:
+    that:
+      - >-
+        hostvars['localhost']['elasticsearch_upgrade_compatibility_passed'] | default(false) | bool
+        or groups[kibana_elasticsearch_group] | default([]) | length == 0
+    fail_msg: >-
+      No compatibility check of the stack has passed in this run. Upgrade
+      through playbooks/elastic-upgrade.yml, which runs it before anything is
+      touched.
+    quiet: true
+  when: not ansible_check_mode
+
+- name: "ALL | Mark this run as an upgrade for the checks that follow"
+  ansible.builtin.set_fact:
+    kibana_upgrading: true
+
+- name: "ALL | Verify the variables, the host and the cluster"
+  ansible.builtin.include_tasks: preflight.yml
+
+- name: "ALL | Ensure there is a Kibana on this host to upgrade"
+  ansible.builtin.assert:
+    that:
+      - kibana_installed_version | length > 0
+    fail_msg: >-
+      Kibana is not installed on {{ inventory_hostname }}, so there is nothing
+      to upgrade. Install it with playbooks/kibana.yml.
+    quiet: true
+
+- name: "ALL | Print what the upgrade does on this host"
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} (Kibana):
+      {{ ('upgrade ' ~ kibana_installed_version ~ ' to ' ~ kibana_version)
+         if kibana_installed_version != kibana_version
+         else 'already runs ' ~ kibana_version ~ ', nothing to do' }}{{ ' (check mode: nothing is changed)' if ansible_check_mode else '' }}
+
+- name: "ALL | Record this host's upgrade report"
+  ansible.builtin.set_fact:
+    kibana_upgrade_result: >-
+      {{ 'UNCHANGED' if kibana_installed_version == kibana_version
+         else ('PLANNED' if ansible_check_mode else 'UPGRADING') }}
+
+- name: "ALL | Stop here for a host that is already upgraded, or in check mode"
+  ansible.builtin.meta: end_host
+  when: kibana_installed_version == kibana_version or ansible_check_mode
+
+- name: "ALL | Ensure Kibana is stopped on every host before any is upgraded"
+  ansible.builtin.systemd_service:
+    name: "{{ kibana_service_name }}"
+    state: stopped
+  become: true
+
+- name: "ALL | Ensure Elastic's package repository for the new release is available"
+  ansible.builtin.include_tasks: "repository-{{ ansible_facts['os_family'] }}.yml"
+
+- name: "ALL | Ensure the new release is installed and held"
+  ansible.builtin.include_tasks: "packages-{{ ansible_facts['os_family'] }}.yml"
+
+# The package change notified the restart handler; running it now starts
+# Kibana on the new release, here, rather than restarting it again once the
+# checks below have passed.
+- name: "ALL | Start Kibana on the new release through its handler"
+  ansible.builtin.meta: flush_handlers
+
+- name: "ALL | Ensure Kibana is running the new release"
+  ansible.builtin.systemd_service:
+    name: "{{ kibana_service_name }}"
+    state: started
+    daemon_reload: true
+  become: true
+
+- name: "ALL | Read the service account token for the checks"
+  ansible.builtin.import_tasks: service-token.yml
+
+- name: "ALL | Verify Kibana came back on the new release"
+  ansible.builtin.import_tasks: validate.yml
+
+- name: "ALL | Record that this host was upgraded"
+  ansible.builtin.set_fact:
+    kibana_upgrade_result: UPGRADED
+
+- name: "ALL | Report the upgraded host"
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }}: Kibana upgraded from {{ kibana_version_before }} to {{ kibana_version }}"

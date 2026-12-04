@@ -1,0 +1,8 @@
+---
+# Only records that the node needs a restart. Restarting every notified node
+# at once would be a full cluster outage for a configuration change, so
+# tasks/service.yml restarts them one at a time, waiting for the cluster to
+# recover in between — and a node that was not running yet is simply started.
+- name: "ALL | Restart Elasticsearch so it runs the current release, configuration and certificates"
+  ansible.builtin.set_fact:
+    elasticsearch_restart_pending: true

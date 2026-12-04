@@ -42,9 +42,16 @@ ansible-galaxy collection install -r requirements.yml
 | [`gitlab`](roles/gitlab) | Install and configure a single-node GitLab (Omnibus) on Ubuntu, with the whole of `gitlab.rb` rendered from variables. Checks the host against GitLab's hardware requirements before installing anything, schedules both halves of a restorable backup (data and secrets), verifies the instance after every run, and provides a guarded upgrade path that backs up first, refuses an unsupported version jump and proves the new release is the one serving requests. | Ubuntu 22.04/24.04/26.04 (x86_64, ARM64) |
 | [`gitlab_runner`](roles/gitlab_runner) | Install GitLab Runner and the Docker engine, configure the docker executor from variables, and register the runner to an instance, group or project — creating it through GitLab's API to obtain its authentication token, since registration tokens no longer exist. Installs the certificate of a GitLab no public CA signed for, and has GitLab itself confirm the runner is registered. | Ubuntu 22.04/24.04/26.04 (x86_64, ARM64) |
 | [`awx`](roles/awx) | Deploy AWX on an existing Kubernetes cluster via the AWX Operator, using an external PostgreSQL database. | Any host with a `kubeadm` Kubernetes cluster already applied |
+| [`elasticsearch`](roles/elasticsearch) | Install Elasticsearch at a pinned release and form the cluster the inventory describes — a standalone node or any number of nodes with any combination of node roles. TLS on HTTP and transport from an internal CA or your own certificates, native security with roles and users from variables, a cluster check after every run, and a rolling upgrade in Elastic's order. | RHEL/Rocky/AlmaLinux 9/10, Ubuntu 24.04/26.04 |
+| [`kibana`](roles/kibana) | Install Kibana for the cluster in the inventory or one given by URL, after checking the cluster's release. HTTPS, a service account token instead of a password, secrets in the keystore. | RHEL/Rocky/AlmaLinux 9/10, Ubuntu 24.04/26.04 |
+| [`logstash`](roles/logstash) | Install Logstash with plugins and several pipelines, each checked by Logstash before it is used, writing to the cluster as a dedicated user. | RHEL/Rocky/AlmaLinux 9/10, Ubuntu 24.04/26.04 |
+| [`fleetserver`](roles/fleetserver) | Install Elastic Agent as a Fleet Server, set Fleet up in Kibana through its API, and enroll it with a service account token. | RHEL/Rocky/AlmaLinux 9/10, Ubuntu 24.04/26.04 |
+| [`elastic_agent`](roles/elastic_agent) | Install Elastic Agent and enroll it into Fleet through the Fleet Server, with an agent policy created when needed. | RHEL/Rocky/AlmaLinux 9/10, Ubuntu 24.04/26.04 |
 | [`pxeboot`](roles/pxeboot) | Set up a PXE network boot server (proxy-DHCP + TFTP via `dnsmasq`), with Memtest86+ as the first BIOS/UEFI boot menu entry. | Rocky Linux 9, Ubuntu 24.04/26.04 |
 
 See each role's README for its full variable list and an example playbook.
+[`docs/elastic-stack.md`](docs/elastic-stack.md) describes how the five Elastic
+roles work together, with a complete example.
 
 ## Contents
 
@@ -54,10 +61,13 @@ See each role's README for its full variable list and an example playbook.
   `gitlab-backup.yml`, `gitlab-upgrade.yml` and `gitlab-runner.yml` for GitLab,
   `postgresql.yml`, `postgresql-install.yml`, `postgresql-databases.yml`,
   `postgresql-major-upgrade.yml` and `postgresql-major-upgrade-cleanup.yml` for
-  PostgreSQL,
+  PostgreSQL, `elastic-stack.yml`, `elastic-upgrade.yml`, `elasticsearch.yml`,
+  `kibana.yml`, `logstash.yml`, `fleetserver.yml` and `elastic-agent.yml` for
+  the Elastic Stack,
   plus other utility playbooks
 - `inventories/` — worked inventory examples (`lab-single-node`, `lab-ha`,
-  `lab-gitlab`, `lab-postgresql`)
+  `lab-gitlab`, `lab-postgresql`, `lab-elastic`)
+- `docs/` — documentation that spans several roles (`elastic-stack.md`)
 - `plugins/` — custom modules, filters, and other plugins
 
 ## Testing
@@ -69,7 +79,11 @@ Ubuntu 26.04 (see each role's README for its exact scenarios — `k3s` has
 scenario on both Ubuntu 26.04 and Rocky Linux 9, `gitlab` one Ubuntu 24.04
 scenario that installs, backs up and upgrades in sequence, and `gitlab_runner`
 a two-VM scenario that registers a runner against a GitLab built by the
-`gitlab` role). From inside a role directory:
+`gitlab` role, and the Elastic roles a `unit` scenario without any machine and
+a `default` scenario in systemd containers (Docker) on Rocky Linux 9 and Ubuntu
+26.04, plus `cluster` and an end-to-end `stack` scenario in VMs for
+`elasticsearch` — see [`docs/elastic-stack.md`](docs/elastic-stack.md#testing)).
+From inside a role directory:
 
 ```bash
 pip install molecule "molecule-plugins[vagrant]" python-vagrant
@@ -85,7 +99,9 @@ molecule test
 Requires Vagrant and VirtualBox installed locally.
 
 Linting (`ansible-lint` and `yamllint`) runs on every pull request via
-`.github/workflows/ansible-lint.yml`. To run it locally:
+`.github/workflows/ansible-lint.yml`, and
+`.github/workflows/elastic-stack.yml` adds, per Elastic role, its playbook's
+syntax check and its `unit` scenario. To run the linters locally:
 
 ```bash
 pip install ansible-lint yamllint

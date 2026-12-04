@@ -1,0 +1,84 @@
+---
+# Three things a running node goes through after its first install: an
+# upgrade that is only planned, the upgrade itself — each after the
+# compatibility check, as playbooks/elastic-upgrade.yml does — and changed
+# credentials.
+
+- name: Plan the upgrade in check mode, as a dry run
+  hosts: all
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Run the upgrade with --check from the control node"
+      ansible.builtin.command:
+        argv:
+          - ansible-playbook
+          - --check
+          - --inventory
+          - "{{ ansible_inventory_sources | first }}"
+          - --extra-vars
+          - "elasticsearch_version={{ elasticsearch_test_target_version }} elasticsearch_upgrade_enabled=true"
+          - "{{ playbook_dir }}/dry-run.yml"
+      environment:
+        ANSIBLE_ROLES_PATH: "{{ playbook_dir }}/../../.."
+      delegate_to: localhost
+      run_once: true
+      register: elasticsearch_test_dry_run
+      changed_when: false
+
+    - name: "ALL | Collect the versions of the packages installed on this host"
+      ansible.builtin.package_facts:
+
+    - name: "ALL | Assert the dry run planned the upgrade and changed nothing"
+      ansible.builtin.assert:
+        that:
+          - >-
+            (inventory_hostname ~ ' (master, data, ingest): upgrade ' ~ elasticsearch_test_initial_version
+             ~ ' to ' ~ elasticsearch_test_target_version ~ ' (check mode: nothing is changed)')
+            in elasticsearch_test_dry_run.stdout
+          - ansible_facts['packages']['elasticsearch'][0]['version'] is match(elasticsearch_test_initial_version | regex_escape)
+          - "'changed=0' in elasticsearch_test_dry_run.stdout"
+
+- name: Upgrade each node to the target release
+  hosts: all
+  serial: 1
+  gather_facts: true
+  vars:
+    elasticsearch_version: "{{ elasticsearch_test_target_version }}"
+    elasticsearch_upgrade_enabled: true
+
+  tasks:
+    - name: "ALL | Check the compatibility of the upgrade before touching the node"
+      ansible.builtin.include_role:
+        name: elasticsearch
+        tasks_from: upgrade-compatibility.yml
+
+    - name: "ALL | Upgrade this node"
+      ansible.builtin.include_role:
+        name: elasticsearch
+        tasks_from: upgrade.yml
+
+- name: Change a password and a role on the upgraded nodes
+  hosts: all
+  gather_facts: true
+  vars:
+    elasticsearch_version: "{{ elasticsearch_test_target_version }}"
+    elasticsearch_roles:
+      - name: molecule_reader
+        cluster: [monitor]
+        indices:
+          - names: ["molecule-*", "other-*"]
+            privileges: [read, view_index_metadata]
+    elasticsearch_users:
+      - username: logstash_internal
+        password: "Molecule-logstash-not-a-secret"
+        roles: [logstash_writer]
+      - username: molecule_reader
+        password: "Molecule-reader-changed-not-a-secret"
+        roles: [molecule_reader]
+        full_name: Molecule reader
+
+  tasks:
+    - name: "ALL | Converge again with the new password and privileges"
+      ansible.builtin.include_role:
+        name: elasticsearch

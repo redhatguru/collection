@@ -1,0 +1,82 @@
+---
+# A node of the cluster the inventory describes: install the pinned release
+# from Elastic's repository, sign the node's certificate, render its
+# configuration, start it, bring the cluster's security up to the variables,
+# and prove the result works.
+#
+# The upgrade is a separate entry point, tasks/upgrade.yml, which
+# playbooks/elastic-upgrade.yml runs one node at a time. A normal run refuses a
+# node whose installed release differs from elasticsearch_version.
+#
+# Imported rather than included where possible: tags on an include_tasks stop
+# at the include itself.
+
+- name: "ALL | Verify the variables and the host before changing anything"
+  ansible.builtin.import_tasks: preflight.yml
+  tags: [elasticsearch, preflight]
+
+- name: "ALL | Ensure Elastic's package repository is available"
+  ansible.builtin.include_tasks: "repository-{{ ansible_facts['os_family'] }}.yml"
+  tags: [elasticsearch, repository]
+
+- name: "ALL | Ensure Elasticsearch is installed at the pinned release and held there"
+  ansible.builtin.include_tasks: "packages-{{ ansible_facts['os_family'] }}.yml"
+  tags: [elasticsearch, install]
+
+# In check mode a new node has no package, so nothing after this point has
+# anything to look at.
+- name: "ALL | Stop here in check mode on a node that is not installed yet"
+  ansible.builtin.meta: end_host
+  when: ansible_check_mode and elasticsearch_version_before | length == 0
+
+- name: "ALL | Ensure the node has a certificate the cluster's CA vouches for"
+  ansible.builtin.import_tasks: tls.yml
+  tags: [elasticsearch, tls]
+
+- name: "ALL | Ensure the keystore holds what the node needs and nothing it refuses"
+  ansible.builtin.import_tasks: keystore.yml
+  tags: [elasticsearch, config]
+
+- name: "ALL | Ensure the node's configuration matches the inventory and the variables"
+  ansible.builtin.import_tasks: configure.yml
+  tags: [elasticsearch, config]
+
+- name: "ALL | Open the host firewall for the API and for the cluster's own nodes"
+  ansible.builtin.import_tasks: firewall.yml
+  tags: [elasticsearch, firewall]
+  when: elasticsearch_firewall_enabled | bool
+
+- name: "ALL | Ensure Elasticsearch runs, restarting changed nodes one at a time"
+  ansible.builtin.import_tasks: service.yml
+  tags: [elasticsearch, service]
+
+- name: "ALL | Ensure every node of this play has joined the cluster"
+  ansible.builtin.import_tasks: cluster.yml
+  tags: [elasticsearch, service]
+
+- name: "ALL | Ensure the cluster's roles and users match the variables"
+  ansible.builtin.import_tasks: security.yml
+  tags: [elasticsearch, security]
+
+# A failed check still gets its report, marked FAILED with the reason, before
+# the run stops.
+- name: "ALL | Verify the node and the cluster, and report the outcome"
+  tags: [elasticsearch, validate, report]
+  block:
+    - name: "ALL | Verify the node and the cluster are healthy and secured"
+      ansible.builtin.import_tasks: validate.yml
+
+    - name: "ALL | Print the Elasticsearch deployment report"
+      ansible.builtin.import_tasks: report.yml
+  rescue:
+    - name: "ALL | Record why the checks failed"
+      ansible.builtin.set_fact:
+        elasticsearch_validated: false
+        elasticsearch_validation_error: "{{ ansible_failed_result.msg | default('see the failed task above') }}"
+
+    - name: "ALL | Print the Elasticsearch deployment report with the failed check"
+      ansible.builtin.import_tasks: report.yml
+
+    - name: "ALL | Stop, because the checks failed"
+      ansible.builtin.fail:
+        msg: "Elasticsearch on {{ inventory_hostname }} failed its checks: {{ elasticsearch_validation_error }}"

@@ -1,0 +1,110 @@
+---
+# Elasticsearch enforces its bootstrap checks as soon as it binds to anything
+# but loopback, and this is one of them.
+# <https://www.elastic.co/docs/deploy-manage/deploy/self-managed/vm-max-map-count>
+- name: "ALL | Ensure the kernel allows Elasticsearch the memory maps it needs"
+  ansible.posix.sysctl:
+    name: vm.max_map_count
+    value: "{{ elasticsearch_vm_max_map_count | string }}"
+    sysctl_file: /etc/sysctl.d/90-elasticsearch.conf
+    state: present
+    reload: true
+  become: true
+  when: not elasticsearch_in_container | bool
+
+# In a container the setting belongs to the host's kernel and cannot be
+# changed from inside, so it can only be checked.
+- name: "ALL | Read the kernel's memory map limit"
+  ansible.builtin.slurp:
+    src: /proc/sys/vm/max_map_count
+  register: elasticsearch_max_map_count
+  when: elasticsearch_in_container | bool
+
+- name: "ALL | Ensure the container's host allows Elasticsearch the memory maps it needs"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_max_map_count.content | b64decode | int >= elasticsearch_vm_max_map_count | int
+    fail_msg: >-
+      {{ inventory_hostname }} is a container on a host whose vm.max_map_count
+      is {{ elasticsearch_max_map_count.content | b64decode | trim }}. Elasticsearch
+      needs {{ elasticsearch_vm_max_map_count }}: set it on the container's host.
+    quiet: true
+  when: elasticsearch_in_container | bool
+
+# The package creates these, but a data disk mounted over the data directory
+# afterwards brings its own root-owned top directory, and Elasticsearch,
+# running as its own user, then cannot even take its node lock.
+- name: "ALL | Ensure Elasticsearch owns its data and log directories"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: elasticsearch
+    group: elasticsearch
+    mode: "2750"
+  become: true
+  loop:
+    - "{{ elasticsearch_data_dir }}"
+    - "{{ elasticsearch_log_dir }}"
+  notify: "ALL | Restart Elasticsearch so it runs the current release, configuration and certificates"
+
+# cluster.initial_master_nodes belongs in the configuration of a new cluster's
+# first start and nowhere else: on a cluster that has formed it is ignored at
+# best, and on a node joining one it can split it. Whether the cluster has
+# formed is read from the master-eligible nodes' data directories, which hold
+# a cluster state from their first start on.
+- name: "ALL | Check which master-eligible nodes already hold a cluster state"
+  ansible.builtin.stat:
+    path: "{{ hostvars[item]['elasticsearch_data_dir'] | default(elasticsearch_data_dir) }}/_state"
+  become: true
+  delegate_to: "{{ item }}"
+  loop: "{{ elasticsearch_master_hosts }}"
+  register: elasticsearch_master_states
+  ignore_unreachable: true
+  when: not elasticsearch_standalone | bool
+
+- name: "ALL | Determine whether this run forms a new cluster"
+  ansible.builtin.set_fact:
+    elasticsearch_render_bootstrap: >-
+      {{ not elasticsearch_standalone | bool
+         and elasticsearch_master_states.results | default([])
+             | selectattr('stat', 'defined') | selectattr('stat.exists') | list | length == 0 }}
+
+- name: "ALL | Render and validate the configuration before it is written"
+  ansible.builtin.include_tasks: config-render.yml
+
+- name: "ALL | Ensure elasticsearch.yml matches the role's variables"
+  ansible.builtin.template:
+    src: elasticsearch.yml.j2
+    dest: "{{ elasticsearch_conf_dir }}/elasticsearch.yml"
+    owner: root
+    group: elasticsearch
+    mode: "0660"
+  become: true
+  notify: "ALL | Restart Elasticsearch so it runs the current release, configuration and certificates"
+
+- name: "ALL | Ensure the JVM options match the role's variables"
+  ansible.builtin.template:
+    src: jvm.options.j2
+    dest: "{{ elasticsearch_conf_dir }}/jvm.options.d/ansible.options"
+    owner: root
+    group: elasticsearch
+    mode: "0660"
+  become: true
+  notify: "ALL | Restart Elasticsearch so it runs the current release, configuration and certificates"
+
+- name: "ALL | List the installed Elasticsearch plugins"
+  ansible.builtin.command:
+    argv: ["{{ elasticsearch_bin_dir }}/elasticsearch-plugin", list]
+  become: true
+  register: elasticsearch_plugins_installed
+  changed_when: false
+  check_mode: false
+  when: elasticsearch_plugins | length > 0
+
+- name: "ALL | Ensure the requested Elasticsearch plugins are installed"
+  ansible.builtin.command:
+    argv: ["{{ elasticsearch_bin_dir }}/elasticsearch-plugin", install, --batch, "{{ item }}"]
+  become: true
+  changed_when: true
+  loop: "{{ elasticsearch_plugins | difference(elasticsearch_plugins_installed.stdout_lines | default([])) }}"
+  notify: "ALL | Restart Elasticsearch so it runs the current release, configuration and certificates"

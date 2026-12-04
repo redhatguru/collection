@@ -1,0 +1,91 @@
+---
+# The certificate Logstash's Elastic Agent and Beats input serves TLS with. The elasticsearch role is the
+# stack's certificate authority: with "internal-ca", it has issued this host's
+# key and certificate into the CA host's store, and this role only copies them
+# here. With "file", they come from the control node instead.
+
+- name: "ALL | Ensure Logstash has the certificate the elasticsearch role issued for it"
+  when: logstash_tls_certificate_source == 'internal-ca'
+  block:
+    - name: "ALL | Check that the CA host's store has a certificate for this host"
+      ansible.builtin.stat:
+        path: "{{ logstash_ca_dir }}/issued/{{ inventory_hostname }}/logstash.crt"
+      become: true
+      delegate_to: "{{ logstash_ca_host }}"
+      register: logstash_issued_state
+
+    - name: "ALL | Ensure the elasticsearch role has issued a certificate for this host"
+      ansible.builtin.assert:
+        that:
+          - logstash_issued_state.stat.exists
+        fail_msg: >-
+          {{ logstash_ca_host }} has no logstash certificate for
+          {{ inventory_hostname }}. The elasticsearch role issues one for
+          every host of the logstash group: run playbooks/elasticsearch.yml
+          (--tags tls is enough) after adding this host to the inventory, or
+          set logstash_tls_certificate_source to 'file'.
+        quiet: true
+
+    - name: "ALL | Read this host's files from the CA host's store"
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      become: true
+      delegate_to: "{{ logstash_ca_host }}"
+      register: logstash_issued_files
+      no_log: "{{ logstash_no_log | bool }}"
+      loop:
+        - "{{ logstash_ca_certificate_path }}"
+        - "{{ logstash_ca_dir }}/issued/{{ inventory_hostname }}/logstash.crt"
+        - "{{ logstash_ca_dir }}/issued/{{ inventory_hostname }}/logstash.key"
+
+    - name: "ALL | Ensure this host has the CA, its certificate and its key"
+      ansible.builtin.copy:
+        content: "{{ item.0.content | b64decode }}"
+        dest: "{{ item.1.dest }}"
+        owner: root
+        group: logstash
+        mode: "{{ item.1.mode }}"
+      become: true
+      loop: >-
+        {{ logstash_issued_files.results | zip([
+             {'dest': logstash_server_ca_certificate, 'mode': '0644'},
+             {'dest': logstash_certificate, 'mode': '0644'},
+             {'dest': logstash_key, 'mode': '0640'}]) | list }}
+      loop_control:
+        label: "{{ item.1.dest }}"
+      no_log: "{{ logstash_no_log | bool }}"
+      notify: "ALL | Restart Logstash so it runs the current release, configuration and pipelines"
+
+- name: "ALL | Ensure Logstash uses the certificate supplied for it"
+  when: logstash_tls_certificate_source == 'file'
+  block:
+    - name: "ALL | Ensure the supplied certificate is in place"
+      ansible.builtin.copy:
+        src: "{{ logstash_tls_certificate_file }}"
+        dest: "{{ logstash_certificate }}"
+        owner: root
+        group: logstash
+        mode: "0644"
+      become: true
+      notify: "ALL | Restart Logstash so it runs the current release, configuration and pipelines"
+
+    - name: "ALL | Ensure the CA of the supplied certificate is in place"
+      ansible.builtin.copy:
+        src: "{{ logstash_tls_ca_certificate_file }}"
+        dest: "{{ logstash_server_ca_certificate }}"
+        owner: root
+        group: logstash
+        mode: "0644"
+      become: true
+      when: logstash_tls_ca_certificate_file | length > 0
+
+    - name: "ALL | Ensure the supplied key is in place"
+      ansible.builtin.copy:
+        src: "{{ logstash_tls_key_file }}"
+        dest: "{{ logstash_key }}"
+        owner: root
+        group: logstash
+        mode: "0640"
+      become: true
+      no_log: "{{ logstash_no_log | bool }}"
+      notify: "ALL | Restart Logstash so it runs the current release, configuration and pipelines"

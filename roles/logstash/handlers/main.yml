@@ -1,0 +1,9 @@
+---
+# Only notified by a change that has passed its checks: a pipeline is tested
+# by Logstash before it reaches conf.d, and the settings files are rendered
+# and parsed first.
+- name: "ALL | Restart Logstash so it runs the current release, configuration and pipelines"
+  ansible.builtin.systemd_service:
+    name: "{{ logstash_service_name }}"
+    state: restarted
+  become: true

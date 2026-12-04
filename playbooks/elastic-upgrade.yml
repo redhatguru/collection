@@ -1,0 +1,128 @@
+---
+# Upgrades the whole Elastic Stack to the releases in inventory, in the order
+# Elastic requires, so no component ever runs against an older one it does not
+# support. Nothing is touched before the compatibility check has passed:
+#
+#   0. The compatibility check, on the running cluster: the target releases of
+#      the whole stack fit each other, every node may move from its release to
+#      the target, the cluster is healthy, and — for a new major release — no
+#      critical deprecation, no system index left to migrate, and Kibana's
+#      Upgrade Assistant ready. See roles/elasticsearch/tasks/upgrade-compatibility.yml.
+#
+#   1. Elasticsearch, one node at a time: data tiers first (frozen, cold, warm,
+#      hot, other data), then the other non-master nodes, master-eligible
+#      nodes last. Each node only after the cluster is green and complete.
+#   2. Kibana, every instance stopped before any is upgraded.
+#   3. Fleet Server, one host at a time.
+#   4. Logstash, one host at a time.
+#   5. Elastic Agent, in batches of elastic_upgrade_agent_batch.
+#
+# Every component's preflight asks the running cluster for its release again,
+# so a component never moves past what is already upgraded before it. The
+# first error stops the whole run.
+#
+# Set the new release (elastic_version, or a component's own *_version) in
+# inventory, then:
+#
+#   ansible-playbook -i inventories/lab-elastic/hosts.yml playbooks/elastic-upgrade.yml \
+#     -e elastic_upgrade_enabled=true
+#
+# A dry run shows what each host would go from and to, without changing
+# anything:
+#
+#   ansible-playbook -i inventories/lab-elastic/hosts.yml playbooks/elastic-upgrade.yml --check
+- name: Check the stack can be upgraded, and work out the order of the nodes
+  hosts: elasticsearch_cluster
+  any_errors_fatal: true
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Check the compatibility of the upgrade before anything is touched"
+      ansible.builtin.include_role:
+        name: redhatguru.general.elasticsearch
+        tasks_from: upgrade-compatibility.yml
+
+    - name: "ALL | Queue the nodes in Elastic's upgrade order"
+      ansible.builtin.include_role:
+        name: redhatguru.general.elasticsearch
+        tasks_from: upgrade-order.yml
+
+- name: Upgrade Elasticsearch one node at a time
+  hosts: elasticsearch_upgrade_sequence
+  serial: 1
+  any_errors_fatal: true
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Upgrade this node"
+      ansible.builtin.include_role:
+        name: redhatguru.general.elasticsearch
+        tasks_from: upgrade.yml
+
+- name: Upgrade Kibana
+  hosts: kibana
+  any_errors_fatal: true
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Upgrade Kibana on every host together"
+      ansible.builtin.include_role:
+        name: redhatguru.general.kibana
+        tasks_from: upgrade.yml
+
+- name: Upgrade Fleet Server one host at a time
+  hosts: fleet_server
+  serial: 1
+  any_errors_fatal: true
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Upgrade this Fleet Server"
+      ansible.builtin.include_role:
+        name: redhatguru.general.fleetserver
+        tasks_from: upgrade.yml
+
+- name: Upgrade Logstash one host at a time
+  hosts: logstash
+  serial: 1
+  any_errors_fatal: true
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Upgrade this Logstash"
+      ansible.builtin.include_role:
+        name: redhatguru.general.logstash
+        tasks_from: upgrade.yml
+
+- name: Upgrade Elastic Agent in batches
+  hosts: elastic_agent
+  serial: "{{ elastic_upgrade_agent_batch | default('25%') }}"
+  any_errors_fatal: true
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Upgrade this agent"
+      ansible.builtin.include_role:
+        name: redhatguru.general.elastic_agent
+        tasks_from: upgrade.yml
+
+- name: Report what the upgrade did
+  hosts: localhost
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Collect what each host's upgrade did"
+      ansible.builtin.set_fact:
+        elastic_upgrade_report_lines: >-
+          {{ elastic_upgrade_report_lines | default([])
+             + [item.0 ~ ' | ' ~ item.1 ~ ' | ' ~ hostvars[item.0][item.1 ~ '_upgrade_result']] }}
+      loop: "{{ groups['all'] | product(['elasticsearch', 'kibana', 'fleetserver', 'logstash', 'elastic_agent']) | list }}"
+      loop_control:
+        label: "{{ item.0 }}"
+      when: hostvars[item.0][item.1 ~ '_upgrade_result'] is defined
+
+    - name: "ALL | Print what each host's upgrade did"
+      ansible.builtin.debug:
+        msg: >-
+          {{ ['ELASTIC STACK UPGRADE REPORT (UPGRADED, UNCHANGED, or PLANNED in check mode)']
+             + elastic_upgrade_report_lines | default(['No host was upgraded in this run.']) }}

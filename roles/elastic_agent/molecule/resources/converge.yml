@@ -1,0 +1,38 @@
+---
+# The stack the agents enroll into, built first with its own roles on one VM:
+# Elasticsearch, Kibana, then a Fleet Server.
+- name: Build Elasticsearch
+  hosts: elasticsearch_cluster
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Ensure Elasticsearch is installed and secured"
+      ansible.builtin.include_role:
+        name: elasticsearch
+
+- name: Build Kibana
+  hosts: kibana
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Ensure Kibana is installed and available"
+      ansible.builtin.include_role:
+        name: kibana
+
+- name: Build the Fleet Server
+  hosts: fleet_server
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Ensure Fleet is set up and the Fleet Server enrolled"
+      ansible.builtin.include_role:
+        name: fleetserver
+
+- name: Converge
+  hosts: elastic_agent
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Ensure the agent is installed and enrolled into Fleet"
+      ansible.builtin.include_role:
+        name: elastic_agent

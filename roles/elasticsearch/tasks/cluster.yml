@@ -1,0 +1,49 @@
+---
+- name: "ALL | Wait for this node to answer and join the cluster"
+  ansible.builtin.include_tasks: api-wait-node.yml
+  vars:
+    elasticsearch_api_host: "{{ inventory_hostname }}"
+
+# Every node of the cluster that is in this play has to be in the cluster
+# before anything else is asked of it. Nodes outside the play — a --limit, or
+# a node being added on its own — are not waited for.
+- name: "ALL | Wait for every node in this play to be part of the cluster"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_api_url }}/_cat/nodes?h=name&format=json"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+  become: true
+  register: elasticsearch_cluster_nodes
+  until: >-
+    elasticsearch_cluster_nodes.status == 200
+    and elasticsearch_expected_nodes | difference(elasticsearch_cluster_nodes.json | map(attribute='name') | list) | length == 0
+  retries: "{{ elasticsearch_validate_retries | int }}"
+  delay: "{{ elasticsearch_validate_delay | int }}"
+  no_log: "{{ elasticsearch_no_log | bool }}"
+  vars:
+    elasticsearch_expected_nodes: >-
+      {{ elasticsearch_cluster_node_names
+         | zip(elasticsearch_cluster_hosts)
+         | selectattr('1', 'in', ansible_play_hosts)
+         | map('first') | list }}
+
+# The setting is ignored once the cluster has formed, and Elastic asks for it
+# to be removed then, so that a node restarted with a wiped data directory can
+# never bootstrap a second cluster under the same name. It is taken out
+# without a restart: it only ever mattered for the first start.
+- name: "ALL | Ensure the bootstrap settings are gone now that the cluster has formed"
+  ansible.builtin.blockinfile:
+    path: "{{ elasticsearch_conf_dir }}/elasticsearch.yml"
+    marker: "{{ elasticsearch_bootstrap_marker }}"
+    state: absent
+  become: true
+  when: elasticsearch_render_bootstrap | bool
+
+- name: "ALL | Wait for the cluster to reach the health this run has to end on"
+  ansible.builtin.include_tasks: api-wait-health.yml
+  vars:
+    elasticsearch_api_host: "{{ inventory_hostname }}"
+    elasticsearch_wait_health: "{{ elasticsearch_validate_health_status }}"
+  when: elasticsearch_is_play_leader | bool

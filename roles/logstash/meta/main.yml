@@ -1,0 +1,29 @@
+---
+galaxy_info:
+  role_name: logstash
+  namespace: redhatguru
+  author: redhatguru
+  description: >-
+    Installs Logstash from Elastic's own repository at a pinned release and
+    holds it there, writing to the Elasticsearch cluster in the inventory or one
+    given by URL as a dedicated user, never a superuser. Manages plugins and
+    several pipelines, has Logstash check every pipeline before it is used, and
+    only restarts when something actually changed.
+  license: GPL-2.0-or-later
+  min_ansible_version: "2.15"
+  platforms:
+    - name: EL
+      versions:
+        - "9"
+        - "10"
+    - name: Ubuntu
+      versions:
+        - noble
+        - resolute
+  galaxy_tags:
+    - logstash
+    - elastic
+    - elk
+    - pipelines
+
+dependencies: []

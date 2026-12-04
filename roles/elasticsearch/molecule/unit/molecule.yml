@@ -1,0 +1,68 @@
+---
+# Unit tests: no VM, no package, no network. Every host below is the control
+# node itself (ansible_connection: local), and nothing is installed or
+# written outside a temporary directory. What is tested is the logic: what the
+# role derives from an inventory, what it renders from that, and what it
+# refuses. Fast enough to run on every pull request, which is what
+# .github/workflows/elastic-stack.yml does.
+dependency:
+  name: galaxy
+driver:
+  name: default
+  options:
+    managed: false
+platforms:
+  - name: es01
+  - name: es02
+  - name: es03
+  - name: es04
+  - name: es05
+  - name: standalone01
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_ROLES_PATH: "../../.."
+  inventory:
+    hosts:
+      all:
+        vars:
+          ansible_connection: local
+          ansible_python_interpreter: "{{ ansible_playbook_python }}"
+          elasticsearch_cluster_name: unit-cluster
+          elasticsearch_elastic_password: "UnitTestPassword-not-a-secret"
+        children:
+          elasticsearch_cluster:
+            hosts:
+              es01:
+                elasticsearch_node_roles: [master, data, ingest]
+                elasticsearch_publish_host: 10.10.0.11
+              es02:
+                elasticsearch_node_roles: [master, data, ingest]
+                elasticsearch_publish_host: 10.10.0.12
+              es03:
+                elasticsearch_node_roles: [data_hot, ingest]
+                elasticsearch_publish_host: 10.10.0.13
+              es04:
+                elasticsearch_node_roles: [master]
+                elasticsearch_publish_host: 10.10.0.14
+                elasticsearch_node_name: es04-master
+              es05:
+                elasticsearch_node_roles: []
+                elasticsearch_publish_host: 10.10.0.15
+          # Only for the refusal test: a cluster with two master-eligible nodes.
+          unit_two_masters:
+            hosts:
+              es01:
+              es02:
+              es03:
+          standalone:
+            hosts:
+              standalone01:
+                elasticsearch_publish_host: 10.10.1.10
+verifier:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - syntax
+    - converge

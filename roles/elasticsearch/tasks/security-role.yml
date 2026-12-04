@@ -1,0 +1,45 @@
+---
+# The create role API answers 200 whether or not anything changed, so the role
+# is compared with what the cluster has first, and only written on a
+# difference. Only the keys the role manages are compared: the API returns a
+# few of its own (transient_metadata) that are never written.
+
+- name: "ALL | Read the role from the cluster: {{ elasticsearch_role.name }}"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_api_url }}/_security/role/{{ elasticsearch_role.name | urlencode }}"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+    status_code: [200, 404]
+  become: true
+  register: elasticsearch_role_current
+  check_mode: false
+  no_log: "{{ elasticsearch_no_log | bool }}"
+
+- name: "ALL | Ensure the role has the privileges the variables describe: {{ elasticsearch_role.name }}"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_api_url }}/_security/role/{{ elasticsearch_role.name | urlencode }}"
+    method: PUT
+    body_format: json
+    body: "{{ elasticsearch_role_desired }}"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+  become: true
+  changed_when: true
+  no_log: "{{ elasticsearch_no_log | bool }}"
+  when: >-
+    elasticsearch_role_current.status == 404
+    or (elasticsearch_role_current.json[elasticsearch_role.name] | dict2items
+        | selectattr('key', 'in', elasticsearch_role_desired.keys() | list) | items2dict) != elasticsearch_role_desired
+  vars:
+    elasticsearch_role_desired: >-
+      {{ {'cluster': elasticsearch_role.cluster | default([]),
+          'indices': [{'allow_restricted_indices': false}] | product(elasticsearch_role.indices | default([]))
+                     | map('combine') | list,
+          'applications': elasticsearch_role.applications | default([]),
+          'run_as': elasticsearch_role.run_as | default([]),
+          'metadata': elasticsearch_role.metadata | default({})}
+         | combine({'description': elasticsearch_role.description} if elasticsearch_role.description is defined else {}) }}

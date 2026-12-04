@@ -1,0 +1,158 @@
+---
+# Checks each Logstash after a restart: the package and its hold, the service,
+# the pipelines it runs and the files behind them, the keystore, and the
+# documents the generator pipeline wrote into Elasticsearch.
+
+- name: Verify Logstash
+  hosts: logstash
+  gather_facts: true
+
+  tasks:
+    # A container cannot reboot; a restart still proves the service comes back
+    # with what is on disk, not with what a run left in memory.
+    - name: "ALL | Restart Logstash before checking anything"
+      ansible.builtin.systemd_service:
+        name: logstash
+        state: restarted
+      become: true
+
+    # The unit is still starting right after the restart; only a unit that
+    # stays down is a failure.
+    - name: "ALL | Wait for the service to be active again after the restart"
+      ansible.builtin.command:
+        argv: [systemctl, is-active, logstash]
+      register: logstash_test_active
+      changed_when: false
+      failed_when: false
+      until: logstash_test_active.stdout == 'active'
+      retries: 30
+      delay: 10
+
+    - name: "ALL | Collect the state of the host's services"
+      ansible.builtin.service_facts:
+
+    - name: "ALL | Collect the versions of the packages installed on this host"
+      ansible.builtin.package_facts:
+
+    - name: "ALL | Assert Logstash is the target release, enabled, and came back after the restart"
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['services']['logstash.service']['state'] == 'running'
+          - ansible_facts['services']['logstash.service']['status'] == 'enabled'
+          - ansible_facts['packages']['logstash'][0]['version'] is search(logstash_test_target_version | regex_escape)
+
+    - name: "DEBIAN | Read whether the package is held"
+      ansible.builtin.command:
+        argv: [dpkg-query, --show, "--showformat=${Status}", logstash]
+      register: logstash_test_hold
+      changed_when: false
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: "RHEL | Read the package version locks"
+      ansible.builtin.command:
+        argv: [dnf, versionlock, list]
+      become: true
+      register: logstash_test_lock
+      changed_when: false
+      when: ansible_facts['os_family'] == 'RedHat'
+
+    - name: "ALL | Assert the package is held at the target release"
+      ansible.builtin.assert:
+        that:
+          - >-
+            ('hold' in logstash_test_hold.stdout)
+            if ansible_facts['os_family'] == 'Debian'
+            else ('logstash-1:' ~ logstash_test_target_version) in logstash_test_lock.stdout
+              or ('logstash-0:' ~ logstash_test_target_version) in logstash_test_lock.stdout
+
+    - name: "ALL | Wait for Logstash to run its pipeline"
+      ansible.builtin.uri:
+        url: http://127.0.0.1:9600/_node/pipelines
+      register: logstash_test_pipelines
+      until: logstash_test_pipelines.status == 200 and logstash_test_pipelines.json.pipelines | length > 0
+      retries: 36
+      delay: 5
+
+    - name: "ALL | Read the pipeline files"
+      ansible.builtin.stat:
+        path: "/etc/logstash/conf.d/{{ item }}.conf"
+      become: true
+      register: logstash_test_files
+      loop: [generator, syslog, elastic-agent, broken]
+
+    - name: "ALL | Read the keystore's permissions"
+      ansible.builtin.stat:
+        path: /etc/logstash/logstash.keystore
+      become: true
+      register: logstash_test_keystore
+
+    - name: "ALL | Assert the own pipeline and syslog run, the Elastic Agent input is gone, on the target release"
+      ansible.builtin.assert:
+        that:
+          - logstash_test_pipelines.json.version == logstash_test_target_version
+          - logstash_test_pipelines.json.pipelines.keys() | sort == ['generator', 'syslog']
+          - logstash_test_files.results[0].stat.exists
+          - logstash_test_files.results[1].stat.exists
+          - not logstash_test_files.results[2].stat.exists
+          - not logstash_test_files.results[3].stat.exists
+          - logstash_test_keystore.stat.mode == '0600'
+          - logstash_test_keystore.stat.pw_name == 'logstash'
+
+    - name: "ALL | Wait for the syslog input to listen on TCP"
+      ansible.builtin.wait_for:
+        port: 5514
+        timeout: 120
+
+    - name: "ALL | Ensure nothing listens on the Elastic Agent input's port any more"
+      ansible.builtin.wait_for:
+        port: 5044
+        state: stopped
+        timeout: 30
+
+    - name: "ALL | Wait for the syslog input to listen on TCP"
+      ansible.builtin.wait_for:
+        port: 5514
+        timeout: 120
+
+    - name: "ALL | Ensure nothing listens on the Elastic Agent input's port any more"
+      ansible.builtin.wait_for:
+        port: 5044
+        state: stopped
+        timeout: 30
+
+    - name: "ALL | Read the pipeline file in use"
+      ansible.builtin.slurp:
+        src: /etc/logstash/conf.d/generator.conf
+      become: true
+      register: logstash_test_pipeline_file
+
+    - name: "ALL | Assert the pipeline holds a keystore reference, not the password"
+      ansible.builtin.assert:
+        that:
+          - logstash_test_pipeline_file.content | b64decode is search('\$\{LOGSTASH_ELASTICSEARCH_PASSWORD\}')
+          - logstash_test_pipeline_file.content | b64decode is not search('not-a-secret')
+
+- name: Verify the data Logstash wrote
+  hosts: elasticsearch_cluster
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Count each Logstash's events in the cluster"
+      ansible.builtin.uri:
+        url: "https://localhost:9200/logs-generic-default/_count"
+        method: POST
+        body_format: json
+        body:
+          query:
+            match_phrase:
+              message: "molecule-changed {{ item }}"
+        url_username: elastic
+        url_password: "{{ logstash_test_elastic_password }}"
+        force_basic_auth: true
+        ca_path: /etc/elasticsearch/certs/ca.crt
+      become: true
+      register: logstash_test_counts
+      until: logstash_test_counts.json.count | default(0) >= 7
+      retries: 24
+      delay: 5
+      loop: "{{ groups['logstash'] }}"

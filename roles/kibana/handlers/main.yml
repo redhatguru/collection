@@ -1,0 +1,6 @@
+---
+- name: "ALL | Restart Kibana so it runs the current release, configuration and certificates"
+  ansible.builtin.systemd_service:
+    name: "{{ kibana_service_name }}"
+    state: restarted
+  become: true

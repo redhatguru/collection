@@ -1,0 +1,68 @@
+---
+# Restarts elasticsearch_restart_host the way Elastic's rolling restart does:
+# replicas stay where they are while the node is down, and the next node is
+# only touched once the cluster has recovered. Runs on the play's first host
+# and delegates every step to the node being restarted.
+
+- name: "ALL | Describe the node about to be restarted"
+  ansible.builtin.set_fact:
+    elasticsearch_restart_is_data: >-
+      {{ hostvars[elasticsearch_restart_host]['elasticsearch_node_roles'] | default(elasticsearch_default_node_roles)
+         | select('match', '^data') | list | length > 0 }}
+    elasticsearch_restart_in_cluster: "{{ not elasticsearch_standalone | bool }}"
+
+- name: "ALL | Keep replicas where they are while this node is down: {{ elasticsearch_restart_host }}"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_api_url }}/_cluster/settings"
+    method: PUT
+    body_format: json
+    body:
+      persistent:
+        cluster.routing.allocation.enable: primaries
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+  become: true
+  delegate_to: "{{ elasticsearch_restart_host }}"
+  changed_when: true
+  no_log: "{{ elasticsearch_no_log | bool }}"
+  when: elasticsearch_restart_is_data | bool and elasticsearch_restart_in_cluster | bool
+
+- name: "ALL | Restart Elasticsearch on the node: {{ elasticsearch_restart_host }}"
+  ansible.builtin.systemd_service:
+    name: "{{ elasticsearch_service_name }}"
+    state: restarted
+  become: true
+  delegate_to: "{{ elasticsearch_restart_host }}"
+
+- name: "ALL | Wait for the restarted node to rejoin the cluster: {{ elasticsearch_restart_host }}"
+  ansible.builtin.include_tasks: api-wait-node.yml
+  vars:
+    elasticsearch_api_host: "{{ elasticsearch_restart_host }}"
+
+- name: "ALL | Let the cluster allocate replicas again"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_api_url }}/_cluster/settings"
+    method: PUT
+    body_format: json
+    body:
+      persistent:
+        cluster.routing.allocation.enable: null
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+  become: true
+  delegate_to: "{{ elasticsearch_restart_host }}"
+  changed_when: true
+  no_log: "{{ elasticsearch_no_log | bool }}"
+  when: elasticsearch_restart_is_data | bool and elasticsearch_restart_in_cluster | bool
+
+- name: "ALL | Wait for the cluster to recover before the next node"
+  ansible.builtin.include_tasks: api-wait-health.yml
+  vars:
+    elasticsearch_api_host: "{{ elasticsearch_restart_host }}"
+    elasticsearch_wait_health: "{{ elasticsearch_validate_health_status }}"
+    elasticsearch_wait_retries: "{{ elasticsearch_upgrade_health_retries }}"
+    elasticsearch_wait_delay: "{{ elasticsearch_upgrade_health_delay }}"

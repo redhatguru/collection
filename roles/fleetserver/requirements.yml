@@ -1,0 +1,9 @@
+---
+collections:
+  # community.crypto  — Fleet Server's key, request and certificate, signed by
+  #                     the internal CA
+  # community.general — dnf_versionlock and ufw
+  # ansible.posix     — firewalld
+  - name: community.crypto
+  - name: community.general
+  - name: ansible.posix

@@ -1,0 +1,42 @@
+---
+# The same layout as the other Elastic roles' reports, and the same facts the
+# central report in playbooks/elastic-stack.yml reads. No token appears.
+
+- name: "ALL | Record this host's deployment report"
+  ansible.builtin.set_fact:
+    elastic_agent_report:
+      component: Elastic Agent
+      status: "{{ elastic_agent_report_status }}"
+      validation: "{{ 'PASSED' if elastic_agent_validated | default(false) | bool else 'FAILED' }}"
+      version: "{{ elastic_agent_version }}"
+      previous_version: "{{ elastic_agent_version_before | default('', true) }}"
+      url: "{{ elastic_agent_fleet_server_url }}"
+    elastic_agent_report_status_line: >-
+      {{ elastic_agent_report_status }}{{ (' from ' ~ elastic_agent_version_before) if elastic_agent_report_status == 'UPGRADED' else '' }}
+    elastic_agent_report_validation_line: >-
+      {{ 'PASSED' if elastic_agent_validated | default(false) | bool
+         else 'FAILED' ~ ((' — ' ~ elastic_agent_validation_error) if elastic_agent_validation_error is defined else '') }}
+  vars:
+    elastic_agent_report_status: >-
+      {{ 'INSTALLED' if elastic_agent_version_before | length == 0
+         else ('UPGRADED' if elastic_agent_version_before != elastic_agent_version else 'UNCHANGED') }}
+
+- name: "ALL | Print the Elastic Agent deployment report"
+  ansible.builtin.debug:
+    msg:
+      - "===================================================="
+      - "ELASTIC AGENT DEPLOYMENT REPORT"
+      - "===================================================="
+      - "Installation"
+      - "  Status            : {{ elastic_agent_report_status_line }}"
+      - "  Validation        : {{ elastic_agent_report_validation_line }}"
+      - "  Host              : {{ inventory_hostname }}"
+      - "  Version           : {{ elastic_agent_version }}"
+      - "  Package           : {{ elastic_agent_package_name }}, {{ 'held' if elastic_agent_package_hold | bool else 'not held' }}"
+      - "Fleet"
+      - "  Fleet Server URL  : {{ elastic_agent_fleet_server_url }}"
+      - "  Policy            : {{ elastic_agent_policy_id }}"
+      - "  Enrollment        : {{ elastic_agent_validate_enrollment | default('not checked') }}"
+      - "  Kibana            : {{ elastic_agent_kibana_api_url }}"
+      - "  Enrollment token  : {{ 'from the variables' if elastic_agent_enrollment_token | length > 0 else 'read from Fleet' }} (not shown)"
+      - "===================================================="

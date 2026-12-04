@@ -1,0 +1,39 @@
+---
+# Renders elasticsearch.yml in memory and checks it, without touching the
+# host: tasks/configure.yml writes it only if this passes, and the unit
+# scenario runs this on its own.
+
+- name: "ALL | Render the Elasticsearch configuration for validation"
+  ansible.builtin.set_fact:
+    elasticsearch_rendered_config_text: "{{ lookup('ansible.builtin.template', 'elasticsearch.yml.j2') }}"
+
+- name: "ALL | Parse the rendered configuration"
+  ansible.builtin.set_fact:
+    elasticsearch_rendered_config: "{{ elasticsearch_rendered_config_text | from_yaml }}"
+
+# A broken elasticsearch.yml is only found by starting the node, which on a
+# cluster is a node down. What can be checked here is checked before the file
+# is written.
+- name: "ALL | Ensure the rendered configuration says what the variables ask for"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_rendered_config is mapping
+      - elasticsearch_rendered_config['cluster.name'] == elasticsearch_cluster_name
+      - elasticsearch_rendered_config['node.name'] == elasticsearch_node_name
+      - elasticsearch_rendered_config['node.roles'] == elasticsearch_node_roles
+      - elasticsearch_rendered_config['xpack.security.enabled'] is true
+      - elasticsearch_rendered_config['xpack.monitoring.collection.enabled'] == elasticsearch_monitoring_collection_enabled | bool
+      - elasticsearch_rendered_config['xpack.security.http.ssl']['enabled'] is true
+      - elasticsearch_rendered_config['xpack.security.transport.ssl']['enabled'] is true
+      - >-
+        elasticsearch_standalone | bool
+        or elasticsearch_rendered_config['discovery.seed_hosts'] | length == elasticsearch_master_hosts | length
+      - "'cluster.initial_master_nodes' not in elasticsearch_rendered_config or elasticsearch_render_bootstrap | bool"
+      - "'cluster.initial_master_nodes' not in elasticsearch_settings"
+      - "'discovery.seed_hosts' not in elasticsearch_settings"
+    fail_msg: >-
+      The configuration rendered for {{ inventory_hostname }} is not what the
+      variables describe. cluster.initial_master_nodes and
+      discovery.seed_hosts come from the inventory and cannot be set through
+      elasticsearch_settings.
+    quiet: true

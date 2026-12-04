@@ -1,0 +1,5 @@
+---
+collections:
+  # community.general — dnf_versionlock, and version_sort for comparing the
+  #                     Fleet Servers' releases
+  - name: community.general

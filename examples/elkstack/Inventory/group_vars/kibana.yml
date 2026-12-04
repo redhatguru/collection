@@ -1,0 +1,12 @@
+---
+# Every variable and its default is in roles/kibana/defaults/main.yml.
+# Elasticsearch's URLs and CA come from the elasticsearch_cluster group.
+
+# At least 32 characters each, the same on every Kibana host, and never
+# changed afterwards.
+kibana_encrypted_saved_objects_key: "{{ vault_kibana_encrypted_saved_objects_key }}"
+kibana_security_encryption_key: "{{ vault_kibana_security_encryption_key }}"
+kibana_reporting_encryption_key: "{{ vault_kibana_reporting_encryption_key }}"
+
+kibana_firewall_sources:
+  - "10.10.80.0/24"

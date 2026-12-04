@@ -1,0 +1,98 @@
+---
+# vars file for elastic_agent
+#
+# Values the role derives rather than accepts. Kibana, the Fleet Servers and
+# the CA host are read from the inventory the way their own roles read them.
+
+elastic_agent_supported_os_families:
+  - Debian
+  - RedHat
+
+elastic_agent_supported_releases:
+  Ubuntu: ["24", "26"]
+  RedHat: ["9", "10"]
+  Rocky: ["9", "10"]
+  AlmaLinux: ["9", "10"]
+
+elastic_agent_password_placeholders:
+  - "ChangeMe"
+  - "ChangeMe123!"
+  - "changeme"
+
+# --------------------------------------------------------------------------
+# Release
+# --------------------------------------------------------------------------
+
+elastic_agent_version_major: "{{ elastic_agent_version | string | split('.') | first }}"
+
+elastic_agent_package_name: elastic-agent
+elastic_agent_package_spec: >-
+  {{ elastic_agent_package_name ~ ('-' if ansible_facts['os_family'] == 'RedHat' else '=') ~ elastic_agent_version }}
+
+elastic_agent_installed_version: >-
+  {{ (ansible_facts['packages'][elastic_agent_package_name] | default([]) | first | default({})).version | default('')
+     | regex_search('[0-9]+\\.[0-9]+\\.[0-9]+') | default('', true) }}
+
+# --------------------------------------------------------------------------
+# Paths
+# --------------------------------------------------------------------------
+
+elastic_agent_conf_dir: /etc/elastic-agent
+elastic_agent_certs_dir: "{{ elastic_agent_conf_dir }}/certs"
+elastic_agent_service_name: elastic-agent
+elastic_agent_binary: /usr/bin/elastic-agent
+elastic_agent_ca_certificate: "{{ elastic_agent_certs_dir }}/ca.crt"
+elastic_agent_ca_certificate_path: "{{ elastic_agent_ca_dir }}/ca.crt"
+
+# --------------------------------------------------------------------------
+# The inventory
+# --------------------------------------------------------------------------
+
+elastic_agent_elasticsearch_group_hosts: "{{ groups[elastic_agent_elasticsearch_group] | default([]) }}"
+
+elastic_agent_elasticsearch_master_hosts: >-
+  {{ elastic_agent_elasticsearch_group_hosts
+     | zip(elastic_agent_elasticsearch_group_hosts | map('extract', hostvars)
+           | map(attribute='elasticsearch_node_roles', default=['master', 'data', 'ingest']))
+     | selectattr('1', 'contains', 'master') | map('first') | list }}
+
+# Where the CA the agent trusts comes from.
+elastic_agent_elasticsearch_ca_source: >-
+  {{ 'file' if elastic_agent_elasticsearch_ca_certificate_file | length > 0
+     else ('ca_host' if elastic_agent_ca_host | length > 0 else 'system') }}
+
+elastic_agent_api_ca_path: >-
+  {{ elastic_agent_ca_certificate if elastic_agent_elasticsearch_ca_source != 'system'
+     else ('/etc/pki/tls/certs/ca-bundle.crt' if ansible_facts['os_family'] == 'RedHat' else '/etc/ssl/certs/ca-certificates.crt') }}
+
+elastic_agent_kibana_group_hosts: "{{ groups[elastic_agent_kibana_group] | default([]) }}"
+
+elastic_agent_kibana_inventory_urls: >-
+  {{ elastic_agent_kibana_group_hosts | map('extract', hostvars) | map(attribute='kibana_publish_host', default='')
+     | zip(elastic_agent_kibana_group_hosts | map('extract', hostvars) | map(attribute='ansible_host', default=''),
+           elastic_agent_kibana_group_hosts)
+     | map('select') | map('first')
+     | zip(elastic_agent_kibana_group_hosts | map('extract', hostvars) | map(attribute='kibana_port', default=5601))
+     | map('join', ':') | map('regex_replace', '^', 'https://') | list }}
+
+elastic_agent_kibana_api_url: >-
+  {{ elastic_agent_kibana_url if elastic_agent_kibana_url | length > 0
+     else elastic_agent_kibana_inventory_urls | first | default('') }}
+
+elastic_agent_fleet_server_hosts: "{{ groups[elastic_agent_fleet_server_group] | default([]) }}"
+
+elastic_agent_fleet_server_inventory_urls: >-
+  {{ elastic_agent_fleet_server_hosts | map('extract', hostvars) | map(attribute='fleetserver_publish_host', default='')
+     | zip(elastic_agent_fleet_server_hosts | map('extract', hostvars) | map(attribute='ansible_host', default=''),
+           elastic_agent_fleet_server_hosts)
+     | map('select') | map('first')
+     | zip(elastic_agent_fleet_server_hosts | map('extract', hostvars) | map(attribute='fleetserver_port', default=8220))
+     | map('join', ':') | map('regex_replace', '^', 'https://') | list }}
+
+elastic_agent_fleet_server_url: >-
+  {{ elastic_agent_fleet_url if elastic_agent_fleet_url | length > 0
+     else elastic_agent_fleet_server_inventory_urls | first | default('') }}
+
+elastic_agent_kibana_headers:
+  kbn-xsrf: "true"
+  Elastic-Api-Version: "2023-10-31"

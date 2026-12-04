@@ -1,0 +1,36 @@
+# {{ ansible_managed }}
+# Rendered from role variables: edits made on the host are overwritten.
+# Secrets are in the keystore, not here.
+
+server.host: {{ kibana_server_host | to_json }}
+server.port: {{ kibana_port | int }}
+server.name: {{ kibana_server_name | to_json }}
+server.publicBaseUrl: {{ kibana_public_base_url | to_json }}
+
+server.ssl.enabled: true
+server.ssl.certificate: {{ kibana_certificate | to_json }}
+server.ssl.key: {{ kibana_key | to_json }}
+
+elasticsearch.hosts: {{ kibana_elasticsearch_urls | to_json }}
+elasticsearch.ssl.verificationMode: full
+{% if kibana_elasticsearch_ca_source != 'system' %}
+elasticsearch.ssl.certificateAuthorities: [{{ kibana_elasticsearch_ca_certificate | to_json }}]
+{% endif %}
+
+monitoring.ui.ccs.enabled: {{ kibana_monitoring_ui_ccs_enabled | bool | to_json }}
+
+logging:
+  appenders:
+    file:
+      type: file
+      fileName: /var/log/kibana/kibana.log
+      layout:
+        type: json
+  root:
+    appenders: [default, file]
+
+pid.file: /run/kibana/kibana.pid
+{% if kibana_settings | length > 0 %}
+
+{{ kibana_settings | to_nice_yaml(indent=2) }}
+{% endif %}

@@ -1,0 +1,319 @@
+---
+# Checks each node the way an operator would, after a restart: the package and
+# its hold, the service, the API over TLS on the published address (the
+# container's name), the configuration, and the security the variables
+# describe.
+# Nothing here asks the role what it did. The last play checks what the role
+# refuses on a real, running node.
+
+- name: Verify a standalone node
+  hosts: all
+  gather_facts: true
+  vars:
+    elasticsearch_test_api: "https://{{ inventory_hostname }}:9200"
+    elasticsearch_test_ca: /etc/elasticsearch/certs/ca.crt
+
+  tasks:
+    # A container cannot reboot; a restart still proves the node comes back
+    # with what is on disk, not with what a run left in memory.
+    - name: "ALL | Restart Elasticsearch before checking anything"
+      ansible.builtin.systemd_service:
+        name: elasticsearch
+        state: restarted
+      become: true
+
+    # The unit is still starting right after the restart; only a unit that
+    # stays down is a failure.
+    - name: "ALL | Wait for the service to be active again after the restart"
+      ansible.builtin.command:
+        argv: [systemctl, is-active, elasticsearch]
+      register: elasticsearch_test_active
+      changed_when: false
+      failed_when: false
+      until: elasticsearch_test_active.stdout == 'active'
+      retries: 30
+      delay: 10
+
+    - name: "ALL | Collect the state of the host's services"
+      ansible.builtin.service_facts:
+
+    - name: "ALL | Assert Elasticsearch is enabled and came back after the restart"
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['services']['elasticsearch.service']['state'] == 'running'
+          - ansible_facts['services']['elasticsearch.service']['status'] == 'enabled'
+
+    - name: "ALL | Collect the versions of the packages installed on this host"
+      ansible.builtin.package_facts:
+
+    - name: "ALL | Assert the target release is installed"
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['packages']['elasticsearch'][0]['version'] is match(elasticsearch_test_target_version | regex_escape ~ '$')
+
+    - name: "DEBIAN | Read whether the package is held"
+      ansible.builtin.command:
+        argv: [dpkg-query, --show, "--showformat=${Status}", elasticsearch]
+      register: elasticsearch_test_hold
+      changed_when: false
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: "RHEL | Read the package version locks"
+      ansible.builtin.command:
+        argv: [dnf, versionlock, list]
+      become: true
+      register: elasticsearch_test_lock
+      changed_when: false
+      when: ansible_facts['os_family'] == 'RedHat'
+
+    - name: "ALL | Assert the package is held at the target release"
+      ansible.builtin.assert:
+        that:
+          - >-
+            ('hold' in elasticsearch_test_hold.stdout)
+            if ansible_facts['os_family'] == 'Debian'
+            else ('elasticsearch-0:' ~ elasticsearch_test_target_version) in elasticsearch_test_lock.stdout
+
+    - name: "ALL | Wait for the API on the published address, trusting only the cluster's CA"
+      ansible.builtin.uri:
+        url: "{{ elasticsearch_test_api }}/_cluster/health?wait_for_status=green&timeout=120s"
+        url_username: elastic
+        url_password: "{{ elasticsearch_elastic_password }}"
+        force_basic_auth: true
+        ca_path: "{{ elasticsearch_test_ca }}"
+      become: true
+      register: elasticsearch_test_health
+      until: elasticsearch_test_health.status == 200
+      retries: 30
+      delay: 10
+
+    - name: "ALL | Read the node's own description"
+      ansible.builtin.uri:
+        url: "{{ elasticsearch_test_api }}/"
+        url_username: elastic
+        url_password: "{{ elasticsearch_elastic_password }}"
+        force_basic_auth: true
+        ca_path: "{{ elasticsearch_test_ca }}"
+      become: true
+      register: elasticsearch_test_root
+
+    - name: "ALL | Assert a green single-node cluster on the target release"
+      ansible.builtin.assert:
+        that:
+          - elasticsearch_test_health.json.status == 'green'
+          - elasticsearch_test_health.json.number_of_nodes == 1
+          - elasticsearch_test_health.json.cluster_name == 'molecule'
+          - elasticsearch_test_root.json.version.number == elasticsearch_test_target_version
+          - elasticsearch_test_root.json.name == inventory_hostname
+
+    - name: "ALL | Ask for the API without credentials"
+      ansible.builtin.uri:
+        url: "{{ elasticsearch_test_api }}/"
+        ca_path: "{{ elasticsearch_test_ca }}"
+        status_code: 401
+      become: true
+
+    - name: "ALL | Read the certificate the API presents"
+      community.crypto.get_certificate:
+        host: "{{ inventory_hostname }}"
+        port: 9200
+        ca_cert: "{{ elasticsearch_test_ca }}"
+      become: true
+      register: elasticsearch_test_certificate
+
+    - name: "ALL | Read the details of the certificate that was presented"
+      community.crypto.x509_certificate_info:
+        content: "{{ elasticsearch_test_certificate.cert }}"
+      register: elasticsearch_test_certificate_info
+
+    - name: "ALL | Assert the certificate is the internal CA's, for this node's address"
+      ansible.builtin.assert:
+        that:
+          - elasticsearch_test_certificate_info.issuer.commonName == 'Elastic Stack CA'
+          - ('DNS:' ~ inventory_hostname) in elasticsearch_test_certificate_info.subject_alt_name
+          - not elasticsearch_test_certificate_info.expired
+
+    # The transport port of a standalone node still has TLS, with the client
+    # certificate check every node-to-node connection makes.
+    - name: "ALL | Read the transport port's TLS handshake without a client certificate"
+      ansible.builtin.command:
+        argv: [openssl, s_client, -connect, "{{ inventory_hostname }}:9300", -CAfile, "{{ elasticsearch_test_ca }}", -verify_return_error]
+        stdin: ""
+      become: true
+      register: elasticsearch_test_transport
+      changed_when: false
+      failed_when: false
+
+    - name: "ALL | Assert the transport port serves the node's certificate"
+      ansible.builtin.assert:
+        that:
+          - "'Verify return code: 0 (ok)' in elasticsearch_test_transport.stdout"
+
+    - name: "ALL | Read the rendered configuration"
+      ansible.builtin.slurp:
+        src: /etc/elasticsearch/elasticsearch.yml
+      become: true
+      register: elasticsearch_test_config
+
+    - name: "ALL | Assert the configuration is that of a secured standalone node"
+      ansible.builtin.assert:
+        that:
+          - elasticsearch_test_config_parsed['discovery.type'] == 'single-node'
+          - elasticsearch_test_config_parsed['xpack.security.enabled'] is true
+          - elasticsearch_test_config_parsed['network.publish_host'] == inventory_hostname
+          - "'cluster.initial_master_nodes' not in elasticsearch_test_config_parsed"
+          - "'discovery.seed_hosts' not in elasticsearch_test_config_parsed"
+      vars:
+        elasticsearch_test_config_parsed: "{{ elasticsearch_test_config.content | b64decode | from_yaml }}"
+
+    - name: "ALL | List the keystore"
+      ansible.builtin.command:
+        argv: [/usr/share/elasticsearch/bin/elasticsearch-keystore, list]
+      become: true
+      register: elasticsearch_test_keystore
+      changed_when: false
+
+    - name: "ALL | Assert none of the package's auto-configuration is left in the keystore"
+      ansible.builtin.assert:
+        that:
+          - "'autoconfiguration.password_hash' not in elasticsearch_test_keystore.stdout_lines"
+          - "'xpack.security.http.ssl.keystore.secure_password' not in elasticsearch_test_keystore.stdout_lines"
+
+    - name: "ALL | Log in as each user with the password side-effect.yml set"
+      ansible.builtin.uri:
+        url: "{{ elasticsearch_test_api }}/_security/_authenticate"
+        url_username: "{{ item.username }}"
+        url_password: "{{ item.password }}"
+        force_basic_auth: true
+        ca_path: "{{ elasticsearch_test_ca }}"
+      become: true
+      register: elasticsearch_test_logins
+      loop:
+        - username: logstash_internal
+          password: "Molecule-logstash-not-a-secret"
+        - username: molecule_reader
+          password: "Molecule-reader-changed-not-a-secret"
+      loop_control:
+        label: "{{ item.username }}"
+
+    - name: "ALL | Assert every user has exactly the roles the variables give it"
+      ansible.builtin.assert:
+        that:
+          - elasticsearch_test_logins.results[0].json.roles == ['logstash_writer']
+          - elasticsearch_test_logins.results[1].json.roles == ['molecule_reader']
+          - elasticsearch_test_logins.results[1].json.full_name == 'Molecule reader'
+
+    - name: "ALL | Log in with the password the user had before"
+      ansible.builtin.uri:
+        url: "{{ elasticsearch_test_api }}/_security/_authenticate"
+        url_username: molecule_reader
+        url_password: "Molecule-reader-not-a-secret"
+        force_basic_auth: true
+        ca_path: "{{ elasticsearch_test_ca }}"
+        status_code: 401
+      become: true
+
+    - name: "ALL | Read the roles the role manages"
+      ansible.builtin.uri:
+        url: "{{ elasticsearch_test_api }}/_security/role/molecule_reader,logstash_writer"
+        url_username: elastic
+        url_password: "{{ elasticsearch_elastic_password }}"
+        force_basic_auth: true
+        ca_path: "{{ elasticsearch_test_ca }}"
+      become: true
+      register: elasticsearch_test_roles
+
+    - name: "ALL | Assert the roles carry the privileges the variables give them"
+      ansible.builtin.assert:
+        that:
+          - elasticsearch_test_roles.json.molecule_reader.indices[0].names == ['molecule-*', 'other-*']
+          - elasticsearch_test_roles.json.logstash_writer.cluster | sort == ['manage_ilm', 'manage_index_templates', 'monitor']
+          - "'superuser' not in elasticsearch_test_logins.results | map(attribute='json.roles') | flatten"
+
+- name: Verify what the role refuses on a running node
+  hosts: all
+  serial: 1
+  gather_facts: true
+  vars:
+    elasticsearch_version: "{{ elasticsearch_test_target_version }}"
+
+  tasks:
+    - name: "ALL | Try to downgrade"
+      block:
+        - name: "ALL | Ask for the release the node came from"
+          ansible.builtin.include_role:
+            name: elasticsearch
+            tasks_from: preflight.yml
+          vars:
+            elasticsearch_version: "{{ elasticsearch_test_initial_version }}"
+
+        - name: "ALL | Record that the role accepted the downgrade"
+          ansible.builtin.set_fact:
+            elasticsearch_test_refused_downgrade: false
+      rescue:
+        - name: "ALL | Record that the role refused the downgrade"
+          ansible.builtin.set_fact:
+            elasticsearch_test_refused_downgrade: true
+
+    - name: "ALL | Try to upgrade through a normal run"
+      block:
+        - name: "ALL | Ask a normal run for a newer release"
+          ansible.builtin.include_role:
+            name: elasticsearch
+            tasks_from: preflight.yml
+          vars:
+            elasticsearch_version: "9.6.0"
+
+        - name: "ALL | Record that the role accepted the upgrade"
+          ansible.builtin.set_fact:
+            elasticsearch_test_refused_normal_upgrade: false
+      rescue:
+        - name: "ALL | Record that the role refused the upgrade"
+          ansible.builtin.set_fact:
+            elasticsearch_test_refused_normal_upgrade: true
+
+    - name: "ALL | Try an upgrade that was not enabled"
+      block:
+        - name: "ALL | Run the upgrade without the upgrade enabled"
+          ansible.builtin.include_role:
+            name: elasticsearch
+            tasks_from: upgrade.yml
+          vars:
+            elasticsearch_version: "9.6.0"
+            elasticsearch_upgrade_enabled: false
+
+        - name: "ALL | Record that the role accepted the upgrade"
+          ansible.builtin.set_fact:
+            elasticsearch_test_refused_disabled_upgrade: false
+      rescue:
+        - name: "ALL | Record that the role refused the upgrade"
+          ansible.builtin.set_fact:
+            elasticsearch_test_refused_disabled_upgrade: true
+
+    # The node runs the target release, so a check that expects the initial
+    # one has to fail — the check that catches a package replaced under a
+    # node that kept running the old release.
+    - name: "ALL | Try to validate the node against the wrong release"
+      block:
+        - name: "ALL | Validate against the release the node no longer runs"
+          ansible.builtin.include_role:
+            name: elasticsearch
+            tasks_from: validate.yml
+          vars:
+            elasticsearch_version: "{{ elasticsearch_test_initial_version }}"
+
+        - name: "ALL | Record that validation passed"
+          ansible.builtin.set_fact:
+            elasticsearch_test_validation_caught: false
+      rescue:
+        - name: "ALL | Record that validation failed"
+          ansible.builtin.set_fact:
+            elasticsearch_test_validation_caught: true
+
+    - name: "ALL | Assert the role refused all of them"
+      ansible.builtin.assert:
+        that:
+          - elasticsearch_test_refused_downgrade
+          - elasticsearch_test_refused_normal_upgrade
+          - elasticsearch_test_refused_disabled_upgrade
+          - elasticsearch_test_validation_caught

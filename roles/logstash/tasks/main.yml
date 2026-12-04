@@ -1,0 +1,107 @@
+---
+# Logstash writing to the cluster in the inventory, or to one given by URL:
+# check the cluster runs a compatible release and accepts Logstash's user,
+# install the pinned release from Elastic's repository, keep the password in
+# the keystore, install every pipeline only after Logstash has checked it, and
+# prove the pipelines run.
+#
+# The upgrade is a separate entry point, tasks/upgrade.yml, run by
+# playbooks/elastic-upgrade.yml after Elasticsearch.
+
+- name: "ALL | Verify the variables, the host and the cluster before changing anything"
+  ansible.builtin.import_tasks: preflight.yml
+  tags: [logstash, preflight]
+
+- name: "ALL | Ensure Elastic's package repository is available"
+  ansible.builtin.include_tasks: "repository-{{ ansible_facts['os_family'] }}.yml"
+  tags: [logstash, repository]
+
+- name: "ALL | Ensure Logstash is installed at the pinned release and held there"
+  ansible.builtin.include_tasks: "packages-{{ ansible_facts['os_family'] }}.yml"
+  tags: [logstash, install]
+
+- name: "ALL | Stop here in check mode on a host where Logstash is not installed yet"
+  ansible.builtin.meta: end_host
+  when: ansible_check_mode and logstash_version_before | length == 0
+
+- name: "ALL | Ensure the certificate directory exists and only Logstash can read it"
+  ansible.builtin.file:
+    path: "{{ logstash_certs_dir }}"
+    state: directory
+    owner: root
+    group: logstash
+    mode: "0750"
+  become: true
+  tags: [logstash, tls]
+
+- name: "ALL | Ensure Logstash trusts the cluster's CA"
+  ansible.builtin.copy:
+    content: "{{ logstash_elasticsearch_ca_pem }}"
+    dest: "{{ logstash_elasticsearch_ca_certificate }}"
+    owner: root
+    group: logstash
+    mode: "0644"
+  become: true
+  when: logstash_elasticsearch_ca_source != 'system'
+  tags: [logstash, tls]
+  notify: "ALL | Restart Logstash so it runs the current release, configuration and pipelines"
+
+- name: "ALL | Ensure the Elastic Agent and Beats input has its certificate"
+  ansible.builtin.import_tasks: tls.yml
+  tags: [logstash, tls]
+  when: logstash_input_tls_needed | bool
+
+- name: "ALL | Ensure the keystore holds the Elasticsearch password"
+  ansible.builtin.import_tasks: keystore.yml
+  tags: [logstash, config]
+
+- name: "ALL | Ensure the requested plugins are installed"
+  ansible.builtin.import_tasks: plugins.yml
+  tags: [logstash, plugins]
+  when: logstash_plugins | length > 0
+
+# The keystore and plugin tools run as root and write their logs where
+# Logstash does; a log file left owned by root is one Logstash cannot write.
+- name: "ALL | Ensure Logstash owns its log files"
+  ansible.builtin.file:
+    path: /var/log/logstash
+    state: directory
+    owner: logstash
+    group: logstash
+    recurse: true
+  become: true
+  tags: [logstash, config]
+
+- name: "ALL | Ensure the settings and the checked pipelines are in place"
+  ansible.builtin.import_tasks: configure.yml
+  tags: [logstash, config, pipelines]
+
+- name: "ALL | Open the host firewall for the pipelines' inputs"
+  ansible.builtin.import_tasks: firewall.yml
+  tags: [logstash, firewall]
+  when: logstash_firewall_enabled | bool
+
+- name: "ALL | Ensure Logstash runs the current configuration"
+  ansible.builtin.import_tasks: service.yml
+  tags: [logstash, service]
+
+- name: "ALL | Verify Logstash, and report the outcome"
+  tags: [logstash, validate, report]
+  block:
+    - name: "ALL | Verify Logstash runs its pipelines and reaches the cluster"
+      ansible.builtin.import_tasks: validate.yml
+
+    - name: "ALL | Print the Logstash deployment report"
+      ansible.builtin.import_tasks: report.yml
+  rescue:
+    - name: "ALL | Record why the checks failed"
+      ansible.builtin.set_fact:
+        logstash_validated: false
+        logstash_validation_error: "{{ ansible_failed_result.msg | default('see the failed task above') }}"
+
+    - name: "ALL | Print the Logstash deployment report with the failed check"
+      ansible.builtin.import_tasks: report.yml
+
+    - name: "ALL | Stop, because the checks failed"
+      ansible.builtin.fail:
+        msg: "Logstash on {{ inventory_hostname }} failed its checks: {{ logstash_validation_error }}"

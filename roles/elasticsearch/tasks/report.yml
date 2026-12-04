@@ -1,0 +1,59 @@
+---
+# The same layout as the kibana, logstash, fleetserver and elastic_agent
+# reports, and the same facts the central report in playbooks/elastic-stack.yml
+# reads. Nothing here prints a password, a token or a key.
+
+- name: "ALL | Record this node's deployment report"
+  ansible.builtin.set_fact:
+    elasticsearch_report:
+      component: Elasticsearch
+      status: "{{ elasticsearch_report_status }}"
+      validation: "{{ 'PASSED' if elasticsearch_validated | default(false) | bool else 'FAILED' }}"
+      version: "{{ elasticsearch_version }}"
+      previous_version: "{{ elasticsearch_version_before | default('', true) }}"
+      url: "https://{{ elasticsearch_publish_host }}:{{ elasticsearch_http_port }}"
+      cluster: "{{ elasticsearch_cluster_name }}"
+      node_roles: "{{ elasticsearch_node_roles | join(', ') | default('coordinating only', true) }}"
+      health: "{{ elasticsearch_validate_cluster_health | default('unknown') | upper }}"
+      nodes: "{{ elasticsearch_validate_cluster_nodes | default('unknown') }}"
+    elasticsearch_report_status_line: >-
+      {{ elasticsearch_report_status }}{{ (' from ' ~ elasticsearch_version_before) if elasticsearch_report_status == 'UPGRADED' else '' }}
+    elasticsearch_report_validation_line: >-
+      {{ 'PASSED' if elasticsearch_validated | default(false) | bool
+         else 'FAILED' ~ ((' — ' ~ elasticsearch_validation_error) if elasticsearch_validation_error is defined else '') }}
+  vars:
+    elasticsearch_report_status: >-
+      {{ 'INSTALLED' if elasticsearch_version_before | length == 0
+         else ('UPGRADED' if elasticsearch_version_before != elasticsearch_version else 'UNCHANGED') }}
+
+- name: "ALL | Print the Elasticsearch deployment report"
+  ansible.builtin.debug:
+    msg:
+      - "===================================================="
+      - "ELASTICSEARCH DEPLOYMENT REPORT"
+      - "===================================================="
+      - "Installation"
+      - "  Status            : {{ elasticsearch_report_status_line }}"
+      - "  Validation        : {{ elasticsearch_report_validation_line }}"
+      - "  Host              : {{ inventory_hostname }}"
+      - "  Version           : {{ elasticsearch_version }}"
+      - "  Package           : {{ elasticsearch_package_name }}, {{ 'held' if elasticsearch_package_hold | bool else 'not held' }}"
+      - "Cluster"
+      - "  Name              : {{ elasticsearch_cluster_name }}{{ ' (standalone)' if elasticsearch_standalone | bool else '' }}"
+      - "  Node              : {{ elasticsearch_node_name }}"
+      - "  Node roles        : {{ elasticsearch_report.node_roles }}"
+      - "  Cluster health    : {{ elasticsearch_report.health }}"
+      - "  Nodes             : {{ elasticsearch_report.nodes }}"
+      - "Connectivity"
+      - "  API URL           : {{ elasticsearch_report.url }}"
+      - "  Transport         : {{ elasticsearch_publish_host }}:{{ elasticsearch_transport_port }}"
+      - "  TLS               : enabled, HTTP and transport"
+      - "  Authentication    : enabled"
+      - "Security"
+      - "  Certificates      : {{ 'internal CA on ' ~ elasticsearch_ca_host if elasticsearch_tls_certificate_source == 'internal-ca' else 'supplied files' }}"
+      - "  CA certificate    : {{ elasticsearch_ca_certificate }}"
+      - "  Roles managed     : {{ (([elasticsearch_logstash_writer_role.name] if elasticsearch_logstash_writer_role_enabled | bool else [])
+                                 + elasticsearch_roles | map(attribute='name') | list) | unique | join(', ') | default('none', true) }}"
+      - "  Users managed     : {{ elasticsearch_users | map(attribute='username') | join(', ') | default('none', true) }}"
+      - "  Firewall          : {{ 'managed' if elasticsearch_firewall_enabled | bool else 'not managed' }}"
+      - "===================================================="

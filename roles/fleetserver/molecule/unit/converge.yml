@@ -1,0 +1,76 @@
+---
+- name: Test what the role derives from the inventory
+  hosts: fleet01, fleet02
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Run the variable checks, which also loads the role's variables"
+      ansible.builtin.include_role:
+        name: fleetserver
+        tasks_from: preflight-variables.yml
+        public: true
+
+    - name: "ALL | Assert Fleet Server finds Elasticsearch, Kibana, the CA and every Fleet Server"
+      ansible.builtin.assert:
+        that:
+          - fleetserver_elasticsearch_urls == ['https://10.10.0.11:9200']
+          - fleetserver_kibana_api_url == 'https://10.10.0.21:5601'
+          - fleetserver_ca_host == 'es01'
+          - fleetserver_host_urls == ['https://10.10.0.41:8220', 'https://10.10.0.42:8221']
+          - fleetserver_url == ('https://10.10.0.41:8220' if inventory_hostname == 'fleet01' else 'https://10.10.0.42:8221')
+
+    - name: "ALL | Assert a load balancer URL replaces the per-host URLs"
+      ansible.builtin.assert:
+        that:
+          - fleetserver_host_urls == ['https://fleet.example.com:443']
+      vars:
+        fleetserver_urls: ["https://fleet.example.com:443"]
+
+- name: Test what the role refuses
+  hosts: fleet01
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Refuse a version that is not one release"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        fleetserver_unit_label: a version that is not one release
+        fleetserver_version: latest
+
+    - name: "ALL | Refuse no Kibana"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        fleetserver_unit_label: no Kibana
+        fleetserver_kibana_group: no_such_group
+
+    - name: "ALL | Refuse a Kibana over plain http"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        fleetserver_unit_label: a Kibana over plain http
+        fleetserver_kibana_url: "http://kibana01:5601"
+
+    - name: "ALL | Refuse Fleet Server URLs over plain http"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        fleetserver_unit_label: Fleet Server URLs over plain http
+        fleetserver_urls: ["http://fleet.example.com:8220"]
+
+    - name: "ALL | Refuse a placeholder admin password"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        fleetserver_unit_label: a placeholder admin password
+        fleetserver_admin_password: "ChangeMe123!"
+
+    - name: "ALL | Refuse file certificates without a CA for the agents"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        fleetserver_unit_label: file certificates without a CA for the agents
+        fleetserver_tls_certificate_source: file
+        fleetserver_tls_certificate_file: /tmp/fleet.crt
+        fleetserver_tls_key_file: /tmp/fleet.key
+
+    - name: "ALL | Refuse a policy id with spaces"
+      ansible.builtin.include_tasks: tasks/expect-refusal.yml
+      vars:
+        fleetserver_unit_label: a policy id with spaces
+        fleetserver_policy_id: "fleet server"

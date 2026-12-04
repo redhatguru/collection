@@ -1,0 +1,6 @@
+---
+- name: "ALL | Restart Elastic Agent so Fleet Server runs the current release and certificates"
+  ansible.builtin.systemd_service:
+    name: "{{ fleetserver_service_name }}"
+    state: restarted
+  become: true

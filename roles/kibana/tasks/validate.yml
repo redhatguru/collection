@@ -1,0 +1,80 @@
+---
+# Checks Kibana from the outside: the service, its status API on the published
+# address over TLS, which release it reports, and whether it reached
+# Elasticsearch. Nothing here asks the role what it did.
+
+- name: "ALL | Wait for Kibana to report itself available"
+  ansible.builtin.uri:
+    url: "{{ kibana_api_url }}/api/status"
+    url_username: "{{ kibana_elasticsearch_admin_username }}"
+    url_password: "{{ kibana_elasticsearch_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ kibana_server_ca_certificate if kibana_server_ca_known | bool else omit }}"
+    status_code: [200, 503]
+  become: true
+  register: kibana_validate_status
+  until: >-
+    kibana_validate_status.status == 200
+    and kibana_validate_status.json.status.overall.level == 'available'
+  retries: "{{ kibana_validate_retries | int }}"
+  delay: "{{ kibana_validate_delay | int }}"
+  check_mode: false
+  no_log: "{{ kibana_no_log | bool }}"
+
+- name: "ALL | Ensure Kibana runs the pinned release and reaches Elasticsearch"
+  ansible.builtin.assert:
+    that:
+      - kibana_validate_status.json.version.number == kibana_version
+      - kibana_validate_status.json.status.core.elasticsearch.level == 'available'
+      - kibana_validate_status.json.status.core.savedObjects.level == 'available'
+    fail_msg: >-
+      Kibana on {{ inventory_hostname }} reports release
+      {{ kibana_validate_status.json.version.number }} (pinned:
+      {{ kibana_version }}), Elasticsearch
+      {{ kibana_validate_status.json.status.core.elasticsearch.level }} and
+      saved objects {{ kibana_validate_status.json.status.core.savedObjects.level }}.
+    quiet: true
+
+- name: "ALL | Ensure Kibana answers on its public address with a certificate the CA vouches for"
+  ansible.builtin.uri:
+    url: "{{ kibana_public_base_url }}/api/status"
+    url_username: "{{ kibana_elasticsearch_admin_username }}"
+    url_password: "{{ kibana_elasticsearch_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ kibana_server_ca_certificate if kibana_server_ca_known | bool else omit }}"
+  become: true
+  check_mode: false
+  no_log: "{{ kibana_no_log | bool }}"
+
+# /api/status answers anyone, with the details left out, so the refusal is
+# checked on an API that has to be protected.
+- name: "ALL | Ensure Kibana refuses a request without credentials"
+  ansible.builtin.uri:
+    url: "{{ kibana_api_url }}/api/security/role"
+    ca_path: "{{ kibana_server_ca_certificate if kibana_server_ca_known | bool else omit }}"
+    status_code: 401
+  become: true
+  check_mode: false
+
+- name: "ALL | Ensure Kibana authenticates to Elasticsearch with its service account"
+  ansible.builtin.uri:
+    url: "{{ kibana_elasticsearch_urls | first }}/_security/_authenticate"
+    headers:
+      Authorization: "Bearer {{ kibana_service_token }}"
+    ca_path: "{{ kibana_elasticsearch_ca_certificate if kibana_elasticsearch_ca_source != 'system' else omit }}"
+  become: true
+  register: kibana_validate_identity
+  check_mode: false
+  no_log: "{{ kibana_no_log | bool }}"
+
+- name: "ALL | Ensure that identity is the service account and not a superuser"
+  ansible.builtin.assert:
+    that:
+      - kibana_validate_identity.json.username == 'elastic/kibana'
+      - "'superuser' not in kibana_validate_identity.json.roles"
+    quiet: true
+
+- name: "ALL | Record that the checks passed"
+  ansible.builtin.set_fact:
+    kibana_validated: true
+    kibana_validate_overall: "{{ kibana_validate_status.json.status.overall.level }}"

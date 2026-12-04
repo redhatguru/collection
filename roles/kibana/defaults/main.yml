@@ -1,0 +1,151 @@
+---
+# defaults file for kibana
+#
+# Everything in here is meant to be overridden from inventory, group_vars or
+# host_vars. Values the role derives itself live in vars/ instead.
+#
+# Defaults that read an `elastic_*` variable first take the Elastic Stack's
+# central settings (see docs/elastic-stack.md): set those once and every
+# component follows, or set the kibana_* variable to override them here.
+#
+# With no Elasticsearch settings at all, the role finds the cluster in the
+# inventory: the hosts of the elasticsearch_cluster group, their publish
+# addresses and ports, and the CA on its first master-eligible node. For an
+# Elasticsearch outside the inventory, set kibana_elasticsearch_hosts and
+# kibana_elasticsearch_ca_certificate_file.
+
+# --------------------------------------------------------------------------
+# Release
+# --------------------------------------------------------------------------
+
+# The exact release, e.g. "9.5.7". Kibana has to run the same major and minor
+# release as Elasticsearch, and may not be newer: the role checks the cluster
+# before it installs anything.
+kibana_version: "{{ elastic_version | default('9.5.7') }}"
+
+kibana_package_hold: true
+
+# Guard on tasks/upgrade.yml. A normal run never upgrades.
+kibana_upgrade_enabled: "{{ elastic_upgrade_enabled | default(false) }}"
+
+kibana_repository_key_url: "https://artifacts.elastic.co/GPG-KEY-elasticsearch"
+kibana_apt_repository_url: "https://artifacts.elastic.co/packages/{{ kibana_version_major }}.x/apt"
+kibana_yum_repository_url: "https://artifacts.elastic.co/packages/{{ kibana_version_major }}.x/yum"
+
+# --------------------------------------------------------------------------
+# Server
+# --------------------------------------------------------------------------
+
+kibana_server_host: "0.0.0.0"
+kibana_port: 5601
+kibana_server_name: "{{ inventory_hostname }}"
+
+# The address users and Fleet reach this Kibana on. It ends up in the
+# certificate and in the public base URL.
+kibana_publish_host: "{{ ansible_host | default(inventory_hostname) }}"
+
+# The URL users reach Kibana on, behind a proxy if there is one. Links Kibana
+# generates (alerts, reports, shared dashboards) point here.
+kibana_public_base_url: "https://{{ kibana_publish_host }}:{{ kibana_port }}"
+
+# Stack Monitoring reads the monitoring data of this cluster only, not of
+# remote clusters through cross-cluster search (monitoring.ui.ccs.enabled).
+kibana_monitoring_ui_ccs_enabled: false
+
+# Anything else kibana.yml accepts, rendered after the role's own settings:
+#   kibana_settings:
+#     i18n.locale: "nl-NL"
+#     server.maxPayload: 4194304
+kibana_settings: {}
+
+# --------------------------------------------------------------------------
+# Elasticsearch
+# --------------------------------------------------------------------------
+
+# The inventory group the cluster is in, for everything the role derives.
+kibana_elasticsearch_group: "{{ elastic_elasticsearch_group | default('elasticsearch_cluster') }}"
+
+# The Elasticsearch URLs Kibana connects to. Empty: every node of the
+# inventory's cluster that is not a dedicated master. Set for an Elasticsearch
+# outside the inventory:
+#   kibana_elasticsearch_hosts:
+#     - "https://es01.example.com:9200"
+kibana_elasticsearch_hosts: "{{ elastic_elasticsearch_hosts | default([]) }}"
+
+# The account the role creates Kibana's service account token with. It needs
+# the manage_service_account cluster privilege, and is never written to the
+# Kibana host: Kibana itself authenticates with the token.
+kibana_elasticsearch_admin_username: "elastic"
+kibana_elasticsearch_admin_password: "{{ elastic_superuser_password | default('ChangeMe123!') }}"
+
+# The name of this host's token for the elastic/kibana service account. One
+# token per Kibana host, so one can be revoked without the others.
+kibana_service_token_name: "kibana-{{ inventory_hostname | regex_replace('[^A-Za-z0-9_-]', '-') }}"
+
+# --------------------------------------------------------------------------
+# TLS
+# --------------------------------------------------------------------------
+
+# Kibana serves HTTPS, always.
+#
+# "internal-ca": the certificate the elasticsearch role issued for this host,
+# copied from the CA host's store. That role is the stack's certificate
+# authority; this one issues nothing.
+# "file": your own certificate and key, from the paths below on the control
+# node.
+kibana_tls_certificate_source: "{{ elastic_tls_certificate_source | default('internal-ca') }}"
+
+# The host with the internal CA. Defaults to the first master-eligible node of
+# the inventory's cluster, as the elasticsearch role does.
+kibana_ca_host: "{{ elastic_ca_host | default(kibana_elasticsearch_master_hosts | first | default(''), true) }}"
+kibana_ca_dir: "{{ elastic_ca_dir | default('/etc/elastic-ca') }}"
+
+# More names for Kibana's certificate, e.g. ["kibana.example.com"]. Read by
+# the elasticsearch role when it issues the certificate, so set it in
+# inventory.
+kibana_tls_extra_sans: []
+
+# "file" source only, paths on the control node. The CA certificate is the one
+# that signed them, which the role's own checks trust; empty uses the
+# operating system's trust store.
+kibana_tls_certificate_file: ""
+kibana_tls_key_file: ""
+kibana_tls_ca_certificate_file: ""
+
+# The CA Kibana trusts for Elasticsearch, as a file on the control node. Empty:
+# the CA certificate from kibana_ca_host, or with no CA host the operating
+# system's trust store (a publicly signed Elasticsearch).
+kibana_elasticsearch_ca_certificate_file: "{{ elastic_ca_certificate_file | default('') }}"
+
+# --------------------------------------------------------------------------
+# Secrets
+# --------------------------------------------------------------------------
+
+# Keys Kibana encrypts with: saved objects (Fleet keeps its secrets there),
+# sessions, and reports. At least 32 characters each, from Ansible Vault, the
+# same on every Kibana host, and never changed afterwards: what was encrypted
+# with a key is unreadable without it. Placeholders are refused.
+kibana_encrypted_saved_objects_key: "ChangeMe"
+kibana_security_encryption_key: "ChangeMe"
+kibana_reporting_encryption_key: "ChangeMe"
+
+kibana_no_log: "{{ elastic_no_log | default(true) }}"
+
+# --------------------------------------------------------------------------
+# Firewall
+# --------------------------------------------------------------------------
+
+kibana_firewall_enabled: true
+
+# Who may reach Kibana. Users' browsers and Fleet Server do.
+kibana_firewall_sources:
+  - "0.0.0.0/0"
+
+# --------------------------------------------------------------------------
+# Validation
+# --------------------------------------------------------------------------
+
+# Kibana takes a while to start, and longer after an upgrade while it migrates
+# its saved objects.
+kibana_validate_retries: 60
+kibana_validate_delay: 10

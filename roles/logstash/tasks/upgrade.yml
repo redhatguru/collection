@@ -1,0 +1,116 @@
+---
+# Moves Logstash to logstash_version. playbooks/elastic-upgrade.yml runs this
+# after Elasticsearch, Kibana and Fleet Server, one host at a time so the
+# other Logstash hosts keep taking events. The preflight checks again that
+# Elasticsearch already runs a release this Logstash works with. Run in check
+# mode, this prints what it would do and stops.
+
+- name: "ALL | Ensure the upgrade runs one host at a time"
+  ansible.builtin.assert:
+    that:
+      - ansible_play_batch | length == 1
+    fail_msg: >-
+      This upgrade would take {{ ansible_play_batch | length }} Logstash hosts
+      down at once. Run the play with serial: 1, as playbooks/elastic-upgrade.yml does.
+    quiet: true
+
+- name: "ALL | Ensure the upgrade was asked for deliberately"
+  ansible.builtin.assert:
+    that:
+      - logstash_upgrade_enabled | bool
+    fail_msg: "logstash_upgrade_enabled (or elastic_upgrade_enabled) is false."
+    quiet: true
+  when: not ansible_check_mode
+
+# The compatibility check of the whole stack runs first, in
+# playbooks/elastic-upgrade.yml, on the cluster in the inventory. Against an
+# Elasticsearch outside the inventory there is nothing to run it on, and this
+# component's own preflight below asks the running cluster instead.
+- name: "ALL | Ensure the stack passed the compatibility check first"
+  ansible.builtin.assert:
+    that:
+      - >-
+        hostvars['localhost']['elasticsearch_upgrade_compatibility_passed'] | default(false) | bool
+        or groups[logstash_elasticsearch_group] | default([]) | length == 0
+    fail_msg: >-
+      No compatibility check of the stack has passed in this run. Upgrade
+      through playbooks/elastic-upgrade.yml, which runs it before anything is
+      touched.
+    quiet: true
+  when: not ansible_check_mode
+
+- name: "ALL | Mark this run as an upgrade for the checks that follow"
+  ansible.builtin.set_fact:
+    logstash_upgrading: true
+
+- name: "ALL | Verify the variables, the host and the cluster"
+  ansible.builtin.include_tasks: preflight.yml
+
+- name: "ALL | Ensure there is a Logstash on this host to upgrade"
+  ansible.builtin.assert:
+    that:
+      - logstash_installed_version | length > 0
+    fail_msg: >-
+      Logstash is not installed on {{ inventory_hostname }}, so there is
+      nothing to upgrade. Install it with playbooks/logstash.yml.
+    quiet: true
+
+- name: "ALL | Print what the upgrade does on this host"
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} (Logstash):
+      {{ ('upgrade ' ~ logstash_installed_version ~ ' to ' ~ logstash_version)
+         if logstash_installed_version != logstash_version
+         else 'already runs ' ~ logstash_version ~ ', nothing to do' }}{{ ' (check mode: nothing is changed)' if ansible_check_mode else '' }}
+
+- name: "ALL | Record this host's upgrade report"
+  ansible.builtin.set_fact:
+    logstash_upgrade_result: >-
+      {{ 'UNCHANGED' if logstash_installed_version == logstash_version
+         else ('PLANNED' if ansible_check_mode else 'UPGRADING') }}
+
+- name: "ALL | Stop here for a host that is already upgraded, or in check mode"
+  ansible.builtin.meta: end_host
+  when: logstash_installed_version == logstash_version or ansible_check_mode
+
+# A clean stop drains the in-flight events of every pipeline first.
+- name: "ALL | Ensure Logstash is stopped on this host"
+  ansible.builtin.systemd_service:
+    name: "{{ logstash_service_name }}"
+    state: stopped
+  become: true
+
+- name: "ALL | Ensure Elastic's package repository for the new release is available"
+  ansible.builtin.include_tasks: "repository-{{ ansible_facts['os_family'] }}.yml"
+
+- name: "ALL | Ensure the new release is installed and held"
+  ansible.builtin.include_tasks: "packages-{{ ansible_facts['os_family'] }}.yml"
+
+# Plugins outside the default set are not carried over by the package.
+- name: "ALL | Ensure the requested plugins are installed for the new release"
+  ansible.builtin.include_tasks: plugins.yml
+  when: logstash_plugins | length > 0
+
+# The package change notified the restart handler; running it now starts
+# Logstash on the new release, here, rather than restarting it again once the
+# checks below have passed.
+- name: "ALL | Start Logstash on the new release through its handler"
+  ansible.builtin.meta: flush_handlers
+
+- name: "ALL | Ensure Logstash is running the new release"
+  ansible.builtin.systemd_service:
+    name: "{{ logstash_service_name }}"
+    state: started
+    daemon_reload: true
+  become: true
+
+- name: "ALL | Verify Logstash came back on the new release"
+  ansible.builtin.import_tasks: validate.yml
+
+- name: "ALL | Record that this host was upgraded"
+  ansible.builtin.set_fact:
+    logstash_upgrade_result: UPGRADED
+
+- name: "ALL | Report the upgraded host"
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }}: Logstash upgraded from {{ logstash_version_before }} to {{ logstash_version }}"

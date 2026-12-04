@@ -1,0 +1,11 @@
+---
+# es-05 is left out on purpose: side-effect.yml adds it to the cluster once
+# that cluster exists, which is the path a new node takes in production.
+- name: Converge
+  hosts: elasticsearch_cluster:!elasticsearch_late_joiners
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Ensure the cluster is formed, configured and secured"
+      ansible.builtin.include_role:
+        name: elasticsearch

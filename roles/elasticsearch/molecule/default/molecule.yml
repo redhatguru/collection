@@ -1,0 +1,82 @@
+---
+# Fast role test in containers: Rocky Linux 9 and Ubuntu 26.04, each with
+# systemd as PID 1, on one Docker network where they reach each other by name.
+# Everything the role does runs for real — packages, certificates, services,
+# the API — except what belongs to the host's kernel: no reboot, and no
+# firewall (the images have neither firewalld nor ufw). The VM scenarios
+# test those.
+#
+# Two standalone nodes, each its own single-node cluster: install the release
+# below the newest, idempotence, an upgrade dry run, the compatibility check
+# and the upgrade, a changed password and role, then checks from outside and
+# what the role refuses on a running node. Clusters are the cluster and stack
+# scenarios, in VMs.
+dependency:
+  name: galaxy
+driver:
+  name: docker
+platforms:
+  - name: es-rocky9
+    image: rockylinux/rockylinux:9
+    dockerfile: ../resources/Dockerfile.j2
+    pre_build_image: false
+    command: /sbin/init
+    cgroupns_mode: host
+    privileged: false
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    tmpfs:
+      - /run
+      - /run/lock
+      - /tmp
+    docker_networks:
+      - name: molecule-elasticsearch
+    networks:
+      - name: molecule-elasticsearch
+    groups:
+      - elasticsearch_standalone
+  - name: es-ubuntu2604
+    image: ubuntu:26.04
+    dockerfile: ../resources/Dockerfile.j2
+    pre_build_image: false
+    command: /sbin/init
+    cgroupns_mode: host
+    privileged: false
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    tmpfs:
+      - /run
+      - /run/lock
+      - /tmp
+    networks:
+      - name: molecule-elasticsearch
+    groups:
+      - elasticsearch_standalone
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_ROLES_PATH: "../../.."
+  playbooks:
+    prepare: ../resources/prepare.yml
+    converge: ../resources/converge.yml
+    side_effect: ../resources/side-effect.yml
+    verify: ../resources/verify.yml
+  inventory:
+    links:
+      group_vars: ../resources/group_vars
+verifier:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - cleanup
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - idempotence
+    - side_effect
+    - verify
+    - cleanup
+    - destroy

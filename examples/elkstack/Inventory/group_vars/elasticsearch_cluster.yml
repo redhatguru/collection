@@ -1,0 +1,27 @@
+---
+# Every variable and its default is in roles/elasticsearch/defaults/main.yml.
+
+elasticsearch_cluster_name: lab-elastic
+
+# The REST API for the lab network only; the transport port is opened to the
+# cluster's own nodes anyway.
+elasticsearch_firewall_http_sources:
+  - "10.10.80.0/24"
+
+elasticsearch_roles:
+  - name: logs_reader
+    cluster: [monitor]
+    indices:
+      - names: ["logs-*"]
+        privileges: [read, view_index_metadata]
+
+# Logstash's user, with the logstash_writer role the role creates. People get
+# their own users with only the roles they need: no extra superusers.
+elasticsearch_users:
+  - username: logstash_internal
+    password: "{{ vault_logstash_internal_password }}"
+    roles: [logstash_writer]
+  - username: jdoe
+    password: "{{ vault_jdoe_password }}"
+    roles: [logs_reader, kibana_admin]
+    full_name: Jane Doe

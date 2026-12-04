@@ -1,0 +1,57 @@
+---
+- name: "ALL | Collect the state of the host's services"
+  ansible.builtin.service_facts:
+
+- name: "DEBIAN | Ensure ufw lets the permitted networks reach the Elasticsearch API"
+  community.general.ufw:
+    rule: allow
+    port: "{{ elasticsearch_http_port | string }}"
+    proto: tcp
+    from_ip: "{{ item }}"
+  become: true
+  loop: "{{ elasticsearch_firewall_http_sources }}"
+  when:
+    - ansible_facts['os_family'] == 'Debian'
+    - "'ufw' in ansible_facts['packages']"
+
+- name: "DEBIAN | Ensure ufw lets the cluster's nodes reach the transport port"
+  community.general.ufw:
+    rule: allow
+    port: "{{ elasticsearch_transport_port | string }}"
+    proto: tcp
+    from_ip: "{{ item }}"
+  become: true
+  loop: "{{ elasticsearch_firewall_transport_sources }}"
+  when:
+    - ansible_facts['os_family'] == 'Debian'
+    - "'ufw' in ansible_facts['packages']"
+    - not elasticsearch_standalone | bool
+
+- name: "RHEL | Ensure firewalld lets the permitted networks reach the Elasticsearch API"
+  ansible.posix.firewalld:
+    rich_rule: >-
+      rule family='{{ 'ipv6' if ':' in item else 'ipv4' }}' source address='{{ item }}'
+      port protocol='tcp' port='{{ elasticsearch_http_port }}' accept
+    permanent: true
+    immediate: true
+    state: enabled
+  become: true
+  loop: "{{ elasticsearch_firewall_http_sources }}"
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - ansible_facts['services']['firewalld.service']['state'] | default('') == 'running'
+
+- name: "RHEL | Ensure firewalld lets the cluster's nodes reach the transport port"
+  ansible.posix.firewalld:
+    rich_rule: >-
+      rule family='{{ 'ipv6' if ':' in item else 'ipv4' }}' source address='{{ item }}'
+      port protocol='tcp' port='{{ elasticsearch_transport_port }}' accept
+    permanent: true
+    immediate: true
+    state: enabled
+  become: true
+  loop: "{{ elasticsearch_firewall_transport_sources }}"
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - ansible_facts['services']['firewalld.service']['state'] | default('') == 'running'
+    - not elasticsearch_standalone | bool

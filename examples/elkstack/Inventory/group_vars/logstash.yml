@@ -1,0 +1,18 @@
+---
+# Every variable and its default is in roles/logstash/defaults/main.yml.
+# Elasticsearch's URLs and CA come from the elasticsearch_cluster group, and
+# the certificate for the Elastic Agent input from the elasticsearch role,
+# which issues one for every host in this group.
+
+logstash_elasticsearch_username: logstash_internal
+logstash_elasticsearch_password: "{{ vault_logstash_internal_password }}"
+
+logstash_heap_size: "2g"
+
+# The ready-made inputs. Each opens its own port and writes to the cluster;
+# switching one off removes its pipeline and closes its port.
+logstash_beats_enabled: true        # Elastic Agent and Beats, TLS on 5044
+logstash_syslog_enabled: true       # syslog over TCP and UDP on 5514
+
+logstash_firewall_sources:
+  - "10.10.80.0/24"

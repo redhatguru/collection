@@ -1,0 +1,9 @@
+---
+collections:
+  # community.crypto  — the internal CA and every node's key, request and
+  #                     certificate
+  # community.general — dnf_versionlock and ufw
+  # ansible.posix     — firewalld
+  - name: community.crypto
+  - name: community.general
+  - name: ansible.posix

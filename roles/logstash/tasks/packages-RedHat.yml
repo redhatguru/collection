@@ -1,0 +1,28 @@
+---
+# Past the versionlock when the pin moves, so the lock never has to be lifted
+# and a failed dnf cannot leave the package open to a stray `dnf update`.
+- name: "RHEL | Ensure Logstash is installed at the pinned release"
+  ansible.builtin.dnf:
+    name: "{{ logstash_package_spec }}"
+    state: present
+    disable_plugin:
+      - versionlock
+  become: true
+  register: logstash_package_installed
+  notify: "ALL | Restart Logstash so it runs the current release, configuration and pipelines"
+
+# A lock names one exact release, so it has to be replaced for the new release
+# to be what the next task locks.
+- name: "RHEL | Ensure no lock is left on the previous Logstash release"
+  community.general.dnf_versionlock:
+    name: "{{ logstash_package_name }}"
+    state: absent
+  become: true
+  when: logstash_package_installed is changed or not logstash_package_hold | bool
+
+- name: "RHEL | Ensure the Logstash package is locked at its installed release"
+  community.general.dnf_versionlock:
+    name: "{{ logstash_package_name }}"
+    state: present
+  become: true
+  when: logstash_package_hold | bool

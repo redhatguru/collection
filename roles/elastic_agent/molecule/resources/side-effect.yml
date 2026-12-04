@@ -1,0 +1,97 @@
+---
+# An agent may not be newer than its Fleet Server, so upgrading the agents
+# first has to be refused; then the whole stack is upgraded in order.
+
+- name: Check the compatibility of the stack's upgrade
+  hosts: elasticsearch_cluster
+  gather_facts: true
+  vars:
+    elasticsearch_version: "{{ elastic_agent_test_target_version }}"
+
+  tasks:
+    - name: "ALL | Check the compatibility of the upgrade before anything is touched"
+      ansible.builtin.include_role:
+        name: elasticsearch
+        tasks_from: upgrade-compatibility.yml
+
+- name: Try to upgrade the agents ahead of the Fleet Server
+  hosts: elastic_agent
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Try the agent upgrade while Fleet Server still runs the old release"
+      block:
+        - name: "ALL | Upgrade the agent first"
+          ansible.builtin.include_role:
+            name: elastic_agent
+            tasks_from: upgrade.yml
+          vars:
+            elastic_agent_version: "{{ elastic_agent_test_target_version }}"
+            elastic_agent_upgrade_enabled: true
+
+        - name: "ALL | Record that the role accepted the out-of-order upgrade"
+          ansible.builtin.set_fact:
+            elastic_agent_test_refused_order: false
+      rescue:
+        - name: "ALL | Record that the role refused the out-of-order upgrade"
+          ansible.builtin.set_fact:
+            elastic_agent_test_refused_order: true
+
+    - name: "ALL | Assert the role refused"
+      ansible.builtin.assert:
+        that:
+          - elastic_agent_test_refused_order
+
+- name: Upgrade Elasticsearch
+  hosts: elasticsearch_cluster
+  serial: 1
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Upgrade this node"
+      ansible.builtin.include_role:
+        name: elasticsearch
+        tasks_from: upgrade.yml
+      vars:
+        elasticsearch_version: "{{ elastic_agent_test_target_version }}"
+        elasticsearch_upgrade_enabled: true
+
+- name: Upgrade Kibana
+  hosts: kibana
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Upgrade Kibana"
+      ansible.builtin.include_role:
+        name: kibana
+        tasks_from: upgrade.yml
+      vars:
+        kibana_version: "{{ elastic_agent_test_target_version }}"
+        kibana_upgrade_enabled: true
+
+- name: Upgrade the Fleet Server
+  hosts: fleet_server
+  serial: 1
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Upgrade the Fleet Server"
+      ansible.builtin.include_role:
+        name: fleetserver
+        tasks_from: upgrade.yml
+      vars:
+        fleetserver_version: "{{ elastic_agent_test_target_version }}"
+        fleetserver_upgrade_enabled: true
+
+- name: Upgrade the agents
+  hosts: elastic_agent
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Upgrade this agent"
+      ansible.builtin.include_role:
+        name: elastic_agent
+        tasks_from: upgrade.yml
+      vars:
+        elastic_agent_version: "{{ elastic_agent_test_target_version }}"
+        elastic_agent_upgrade_enabled: true

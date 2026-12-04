@@ -1,0 +1,22 @@
+---
+# Renders logstash.yml and pipelines.yml in memory and checks them, without
+# touching the host. The unit scenario runs this on its own.
+
+- name: "ALL | Render the Logstash settings and pipeline list"
+  ansible.builtin.set_fact:
+    logstash_rendered_settings: "{{ lookup('ansible.builtin.template', 'logstash.yml.j2') | from_yaml }}"
+    logstash_rendered_pipelines: "{{ lookup('ansible.builtin.template', 'pipelines.yml.j2') | from_yaml }}"
+
+- name: "ALL | Ensure the rendered files say what the variables ask for"
+  ansible.builtin.assert:
+    that:
+      - logstash_rendered_settings['node.name'] == logstash_node_name
+      - logstash_rendered_settings['api.http.host'] == logstash_api_host
+      - logstash_rendered_settings['config.reload.automatic'] is false
+      - logstash_rendered_pipeline_ids == logstash_pipelines_present | map(attribute='id') | list
+    fail_msg: "The rendered logstash.yml or pipelines.yml is not what the variables describe."
+    quiet: true
+  vars:
+    logstash_rendered_pipeline_ids: >-
+      {{ logstash_rendered_pipelines | map('dict2items') | map('selectattr', 'key', 'equalto', 'pipeline.id')
+         | map('first') | map(attribute='value') | list }}

@@ -1,0 +1,153 @@
+---
+# Checks on the variables alone: nothing here touches a host, which is what
+# lets the unit scenario run it on the control node.
+
+- name: "ALL | Ensure elasticsearch_version names one exact release"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+    fail_msg: >-
+      elasticsearch_version is '{{ elasticsearch_version }}'. It has to be one
+      exact release such as '9.5.7': not empty, not '9.x', not 'latest'.
+    quiet: true
+
+- name: "ALL | Ensure the release is one this role supports"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_version_major | int >= 9
+    fail_msg: >-
+      elasticsearch_version is {{ elasticsearch_version }}. This role supports
+      Elasticsearch 9 and later.
+    quiet: true
+
+- name: "ALL | Ensure the node roles are ones Elasticsearch knows"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_node_roles is sequence
+      - elasticsearch_node_roles is not string
+      - elasticsearch_node_roles | difference(elasticsearch_valid_node_roles) | length == 0
+      - "'voting_only' not in elasticsearch_node_roles or 'master' in elasticsearch_node_roles"
+    fail_msg: >-
+      {{ inventory_hostname }} has elasticsearch_node_roles
+      {{ elasticsearch_node_roles | to_json }}. It has to be a list of
+      {{ elasticsearch_valid_node_roles | join(', ') }} — or an empty list for a
+      coordinating-only node — and voting_only needs master as well.
+    quiet: true
+
+- name: "ALL | Ensure the cluster has a master-eligible node"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_master_hosts | length > 0
+    fail_msg: >-
+      None of {{ elasticsearch_cluster_hosts | join(', ') }} has master in its
+      elasticsearch_node_roles, so the cluster could never elect a master.
+    quiet: true
+
+# Two masters is worse than one: the quorum is then two, so losing either
+# node stops the cluster.
+- name: "ALL | Ensure the master-eligible nodes can keep a quorum"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_master_hosts | length != 2
+    fail_msg: >-
+      The cluster has two master-eligible nodes
+      ({{ elasticsearch_master_hosts | join(', ') }}). Losing either one stops
+      the cluster, so it is less available than with one. Use one or three.
+    quiet: true
+
+- name: "ALL | Ensure the cluster has a data node"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_cluster_node_roles | flatten | select('match', '^data') | list | length > 0
+    fail_msg: >-
+      None of {{ elasticsearch_cluster_hosts | join(', ') }} has a data role, so
+      the cluster cannot hold a single shard.
+    quiet: true
+
+- name: "ALL | Ensure every node in the cluster has its own name"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_cluster_node_names | unique | length == elasticsearch_cluster_node_names | length
+    fail_msg: >-
+      Two hosts share a node name: {{ elasticsearch_cluster_node_names | join(', ') }}.
+    quiet: true
+
+- name: "ALL | Ensure the TLS certificate source is a known one"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_tls_certificate_source in ['internal-ca', 'file']
+      - >-
+        elasticsearch_tls_certificate_source != 'file'
+        or (elasticsearch_tls_ca_certificate_file | length > 0
+            and elasticsearch_tls_certificate_file | length > 0
+            and elasticsearch_tls_key_file | length > 0)
+    fail_msg: >-
+      elasticsearch_tls_certificate_source is
+      '{{ elasticsearch_tls_certificate_source }}'. It is 'internal-ca' or
+      'file', and 'file' needs elasticsearch_tls_ca_certificate_file,
+      elasticsearch_tls_certificate_file and elasticsearch_tls_key_file.
+    quiet: true
+
+- name: "ALL | Ensure the elastic superuser password is a real one"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_elastic_password | length >= 12
+      - elasticsearch_elastic_password not in elasticsearch_password_placeholders
+    fail_msg: >-
+      elasticsearch_elastic_password is a placeholder or shorter than 12
+      characters. Set it, or elastic_superuser_password, from Ansible Vault.
+    quiet: true
+  no_log: "{{ elasticsearch_no_log | bool }}"
+
+- name: "ALL | Ensure every user is complete and has a real password"
+  ansible.builtin.assert:
+    that:
+      - item.username is defined
+      - item.username not in elasticsearch_reserved_users
+      - item.password is defined
+      - item.password | length >= 6
+      - item.password not in elasticsearch_password_placeholders
+      - item.roles is defined
+      - item.roles is sequence
+      - item.roles is not string
+    fail_msg: >-
+      The user '{{ item.username | default('without a username') }}' in
+      elasticsearch_users needs a username that is not a built-in user, a
+      password of at least six characters that is not a placeholder, and a
+      list of roles.
+    quiet: true
+  loop: "{{ elasticsearch_users }}"
+  loop_control:
+    label: "{{ item.username | default('?') }}"
+  no_log: "{{ elasticsearch_no_log | bool }}"
+
+- name: "ALL | Ensure every user is defined once"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_users | map(attribute='username') | unique | length == elasticsearch_users | length
+    fail_msg: "elasticsearch_users names the same user twice."
+    quiet: true
+
+- name: "ALL | Ensure every role has a name and is defined once"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_roles | selectattr('name', 'undefined') | list | length == 0
+      - elasticsearch_roles | map(attribute='name') | unique | length == elasticsearch_roles | length
+    fail_msg: "Every entry in elasticsearch_roles needs a name, and no name may appear twice."
+    quiet: true
+
+# firewalld takes addresses and networks only, and so does a sensible ufw rule.
+- name: "ALL | Ensure the transport firewall sources are addresses"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_firewall_transport_sources | reject('match', '^[0-9a-fA-F.:/]+$') | list | length == 0
+    fail_msg: >-
+      elasticsearch_firewall_transport_sources holds
+      {{ elasticsearch_firewall_transport_sources | reject('match', '^[0-9a-fA-F.:/]+$') | join(', ') }},
+      which are not addresses. It defaults to the nodes' publish addresses: set
+      elasticsearch_publish_host to an address per node, or set
+      elasticsearch_firewall_transport_sources to the cluster's network.
+    quiet: true
+  when:
+    - elasticsearch_firewall_enabled | bool
+    - not elasticsearch_standalone | bool

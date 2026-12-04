@@ -1,0 +1,9 @@
+---
+# Every variable and its default is in roles/elastic_agent/defaults/main.yml.
+# Fleet Server and Kibana come from the fleet_server and kibana groups.
+
+elastic_agent_policy_id: web-servers
+elastic_agent_policy_name: Web servers
+elastic_agent_tags:
+  - web
+  - lab

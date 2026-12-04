@@ -1,0 +1,21 @@
+---
+# Sets logstash_elasticsearch_ca_pem: the CA certificate Logstash trusts for
+# Elasticsearch, from the control node or from the CA host.
+
+- name: "ALL | Read the CA certificate from the control node"
+  ansible.builtin.set_fact:
+    logstash_elasticsearch_ca_pem: "{{ lookup('ansible.builtin.file', logstash_elasticsearch_ca_certificate_file) }}"
+  when: logstash_elasticsearch_ca_source == 'file'
+
+- name: "ALL | Read the CA certificate from the CA host"
+  ansible.builtin.slurp:
+    src: "{{ logstash_ca_certificate_path }}"
+  become: true
+  delegate_to: "{{ logstash_ca_host }}"
+  register: logstash_ca_certificate_read
+  when: logstash_elasticsearch_ca_source == 'ca_host'
+
+- name: "ALL | Keep the CA certificate read from the CA host"
+  ansible.builtin.set_fact:
+    logstash_elasticsearch_ca_pem: "{{ logstash_ca_certificate_read.content | b64decode }}"
+  when: logstash_elasticsearch_ca_source == 'ca_host'

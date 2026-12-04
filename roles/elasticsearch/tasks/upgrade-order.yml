@@ -1,0 +1,41 @@
+---
+# Puts the cluster's nodes, in Elastic's upgrade order, into the group
+# elasticsearch_upgrade_sequence, which the next play walks with serial: 1:
+#
+#   0 data_frozen  1 data_cold  2 data_warm  3 data_hot  4 other data roles
+#   5 nodes that are neither data nor master-eligible (ingest, ml,
+#     coordinating-only, ...)
+#   6 master-eligible nodes, whatever else they are
+#
+# Within a rank the inventory order holds. Runs once, on any node.
+
+- name: "ALL | Rank every node of the cluster by when Elastic says to upgrade it"
+  ansible.builtin.set_fact:
+    elasticsearch_upgrade_ranked: "{{ elasticsearch_upgrade_ranked | default([]) + [[elasticsearch_upgrade_rank | int, elasticsearch_upgrade_index, item.1]] }}"
+  loop: "{{ elasticsearch_cluster_node_roles | zip(elasticsearch_cluster_hosts) }}"
+  loop_control:
+    index_var: elasticsearch_upgrade_index
+    label: "{{ item.1 }}"
+  run_once: true
+  vars:
+    elasticsearch_upgrade_rank: >-
+      {{ 6 if 'master' in item.0
+         else 0 if 'data_frozen' in item.0
+         else 1 if 'data_cold' in item.0
+         else 2 if 'data_warm' in item.0
+         else 3 if 'data_hot' in item.0
+         else 4 if item.0 | select('match', '^data') | list | length > 0
+         else 5 }}
+
+- name: "ALL | Queue the nodes for the upgrade in that order"
+  ansible.builtin.add_host:
+    name: "{{ item }}"
+    groups: elasticsearch_upgrade_sequence
+  loop: "{{ elasticsearch_upgrade_ranked | sort | map('last') | list }}"
+  run_once: true
+  changed_when: false
+
+- name: "ALL | Print the order the nodes will be upgraded in"
+  ansible.builtin.debug:
+    msg: "Upgrade order: {{ elasticsearch_upgrade_ranked | sort | map('last') | join(' → ') }}"
+  run_once: true

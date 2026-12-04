@@ -1,0 +1,18 @@
+---
+# Run by side-effect.yml as its own ansible-playbook process with --check, so
+# that ansible_check_mode is what an operator's `--check` gives the role.
+- name: Plan the upgrade without performing it
+  hosts: all
+  serial: 1
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Check the compatibility of the upgrade"
+      ansible.builtin.include_role:
+        name: elasticsearch
+        tasks_from: upgrade-compatibility.yml
+
+    - name: "ALL | Plan the upgrade of this node"
+      ansible.builtin.include_role:
+        name: elasticsearch
+        tasks_from: upgrade.yml

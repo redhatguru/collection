@@ -1,0 +1,30 @@
+---
+# Elasticsearch and Kibana first, with their own roles, on one VM: Fleet
+# Server's preflight asks both for their release, and its Fleet setup goes
+# through Kibana's API.
+- name: Build Elasticsearch
+  hosts: elasticsearch_cluster
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Ensure Elasticsearch is installed and secured"
+      ansible.builtin.include_role:
+        name: elasticsearch
+
+- name: Build Kibana
+  hosts: kibana
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Ensure Kibana is installed and available"
+      ansible.builtin.include_role:
+        name: kibana
+
+- name: Converge
+  hosts: fleet_server
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Ensure Fleet is set up and the Fleet Server enrolled"
+      ansible.builtin.include_role:
+        name: fleetserver

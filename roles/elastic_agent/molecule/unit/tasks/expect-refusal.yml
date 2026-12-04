@@ -1,0 +1,25 @@
+---
+# Runs the role's variable checks with the variables the including task sets,
+# and fails the test if they pass: every case is one the role has to refuse.
+
+- name: "ALL | Run the variable checks against a configuration the role has to refuse"
+  block:
+    - name: "ALL | Run the variable checks"
+      ansible.builtin.include_role:
+        name: elastic_agent
+        tasks_from: preflight-variables.yml
+
+    - name: "ALL | Record that the role accepted it"
+      ansible.builtin.set_fact:
+        elastic_agent_unit_refused: false
+  rescue:
+    - name: "ALL | Record that the role refused it"
+      ansible.builtin.set_fact:
+        elastic_agent_unit_refused: true
+
+- name: "ALL | Assert the role refused it"
+  ansible.builtin.assert:
+    that:
+      - elastic_agent_unit_refused | bool
+    fail_msg: "The role accepted {{ elastic_agent_unit_label }}."
+    success_msg: "Refused: {{ elastic_agent_unit_label }}"

@@ -1,0 +1,252 @@
+---
+# vars file for elasticsearch
+#
+# Values the role derives rather than accepts. Most of them read the cluster's
+# shape from the inventory: every host in elasticsearch_group, its node roles
+# and its publish address. Those are read from hostvars, which only hold what
+# the inventory says — which is why elasticsearch_node_roles and
+# elasticsearch_publish_host belong in inventory, not in a play's vars.
+
+elasticsearch_supported_os_families:
+  - Debian
+  - RedHat
+
+# Major releases per distribution, as Ansible reports them.
+elasticsearch_supported_releases:
+  Ubuntu: ["24", "26"]
+  RedHat: ["9", "10"]
+  Rocky: ["9", "10"]
+  AlmaLinux: ["9", "10"]
+
+elasticsearch_default_node_roles:
+  - master
+  - data
+  - ingest
+
+# Every role node.roles accepts.
+# <https://www.elastic.co/docs/deploy-manage/distributed-architecture/clusters-nodes-shards/node-roles>
+elasticsearch_valid_node_roles:
+  - master
+  - voting_only
+  - data
+  - data_content
+  - data_hot
+  - data_warm
+  - data_cold
+  - data_frozen
+  - ingest
+  - ml
+  - remote_cluster_client
+  - transform
+
+# Refused wherever a password is read: these are in a public repository.
+elasticsearch_password_placeholders:
+  - "ChangeMe"
+  - "ChangeMe123!"
+  - "changeme"
+
+# Users that exist in every cluster and that elasticsearch_users may not
+# define. The create user API refuses them anyway.
+elasticsearch_reserved_users:
+  - elastic
+  - kibana
+  - kibana_system
+  - logstash_system
+  - beats_system
+  - apm_system
+  - remote_monitoring_user
+
+# --------------------------------------------------------------------------
+# Release
+# --------------------------------------------------------------------------
+
+elasticsearch_version_major: "{{ elasticsearch_version | string | split('.') | first }}"
+elasticsearch_version_minor: "{{ elasticsearch_version | string | regex_search('^[0-9]+\\.[0-9]+') }}"
+
+elasticsearch_package_name: elasticsearch
+
+# apt "elasticsearch=9.5.7", dnf "elasticsearch-9.5.7". Neither package has a
+# revision other than the build, so the exact version is the whole pin.
+elasticsearch_package_spec: >-
+  {{ elasticsearch_package_name ~ ('-' if ansible_facts['os_family'] == 'RedHat' else '=') ~ elasticsearch_version }}
+
+# "9.5.7" from package_facts; empty when the package is not installed.
+elasticsearch_installed_version: >-
+  {{ (ansible_facts['packages'][elasticsearch_package_name] | default([]) | first | default({})).version | default('')
+     | regex_search('[0-9]+\.[0-9]+\.[0-9]+') | default('', true) }}
+
+# The oldest release an upgrade into a new major may start from. 9.0 can be
+# reached from 8.18, anything later only from 8.19.
+# <https://www.elastic.co/docs/deploy-manage/upgrade/prepare-to-upgrade>
+elasticsearch_major_upgrade_minimum_source:
+  "9.0": "8.18.0"
+  "9": "8.19.0"
+
+elasticsearch_health_rank:
+  red: 0
+  yellow: 1
+  green: 2
+
+# --------------------------------------------------------------------------
+# Paths
+# --------------------------------------------------------------------------
+
+elasticsearch_conf_dir: /etc/elasticsearch
+elasticsearch_certs_dir: "{{ elasticsearch_conf_dir }}/certs"
+elasticsearch_home: /usr/share/elasticsearch
+elasticsearch_bin_dir: "{{ elasticsearch_home }}/bin"
+elasticsearch_service_name: elasticsearch
+
+elasticsearch_ca_certificate: "{{ elasticsearch_certs_dir }}/ca.crt"
+elasticsearch_node_certificate: "{{ elasticsearch_certs_dir }}/node.crt"
+elasticsearch_node_key: "{{ elasticsearch_certs_dir }}/node.key"
+elasticsearch_node_csr: "{{ elasticsearch_certs_dir }}/node.csr"
+
+# Where the cluster's CA lives on elasticsearch_ca_host.
+elasticsearch_ca_key_path: "{{ elasticsearch_ca_dir }}/ca.key"
+elasticsearch_ca_certificate_path: "{{ elasticsearch_ca_dir }}/ca.crt"
+
+# Every call the role makes goes to the node it runs on, through loopback,
+# which is in the node's certificate.
+elasticsearch_api_url: "https://localhost:{{ elasticsearch_http_port }}"
+
+# The security auto-configuration that runs when the package is installed
+# leaves these in the keystore. They are the passwords of PKCS#12 keystores
+# this role does not use, and Elasticsearch refuses to start with a secure
+# password for a keystore that is not configured.
+elasticsearch_autoconfiguration_keystore_entries:
+  - autoconfiguration.password_hash
+  - xpack.security.http.ssl.keystore.secure_password
+  - xpack.security.transport.ssl.keystore.secure_password
+  - xpack.security.transport.ssl.truststore.secure_password
+
+# The markers around cluster.initial_master_nodes in elasticsearch.yml. They
+# let the setting be taken out once the cluster has formed without the rest of
+# the file — and so without a restart.
+elasticsearch_bootstrap_marker: "# {mark} ANSIBLE MANAGED CLUSTER BOOTSTRAP"
+
+# --------------------------------------------------------------------------
+# The cluster, from the inventory
+# --------------------------------------------------------------------------
+
+# The hosts of this node's cluster, in inventory order. A host that is not in
+# elasticsearch_group is a cluster of its own.
+elasticsearch_cluster_hosts: >-
+  {{ groups[elasticsearch_group]
+     if inventory_hostname in groups[elasticsearch_group] | default([])
+     else [inventory_hostname] }}
+
+elasticsearch_standalone: "{{ elasticsearch_cluster_hosts | length == 1 }}"
+
+elasticsearch_cluster_node_roles: >-
+  {{ elasticsearch_cluster_hosts
+     | map('extract', dict(elasticsearch_cluster_hosts
+                           | zip(elasticsearch_cluster_hosts | map('extract', hostvars)
+                                 | map(attribute='elasticsearch_node_roles', default=elasticsearch_default_node_roles)))
+                      | combine({inventory_hostname: elasticsearch_node_roles}))
+     | list }}
+
+# Each host's elasticsearch_publish_host, falling back exactly as the default
+# does: ansible_host, then the inventory name. For the host itself the value
+# in effect wins, wherever it was set.
+elasticsearch_cluster_publish_hosts: >-
+  {{ elasticsearch_cluster_hosts
+     | map('extract', dict(elasticsearch_cluster_hosts
+                           | zip(elasticsearch_cluster_hosts | map('extract', hostvars)
+                                 | map(attribute='elasticsearch_publish_host', default='')
+                                 | zip(elasticsearch_cluster_hosts | map('extract', hostvars) | map(attribute='ansible_host', default=''),
+                                       elasticsearch_cluster_hosts)
+                                 | map('select') | map('first')))
+                      | combine({inventory_hostname: elasticsearch_publish_host}))
+     | list }}
+
+elasticsearch_cluster_node_names: >-
+  {{ elasticsearch_cluster_hosts
+     | map('extract', dict(elasticsearch_cluster_hosts
+                           | zip(elasticsearch_cluster_hosts | map('extract', hostvars)
+                                 | map(attribute='elasticsearch_node_name', default='')
+                                 | zip(elasticsearch_cluster_hosts)
+                                 | map('select') | map('first')))
+                      | combine({inventory_hostname: elasticsearch_node_name}))
+     | list }}
+
+elasticsearch_cluster_transport_ports: >-
+  {{ elasticsearch_cluster_hosts | map('extract', hostvars)
+     | map(attribute='elasticsearch_transport_port', default=9300) | list }}
+
+elasticsearch_master_hosts: >-
+  {{ elasticsearch_cluster_hosts | zip(elasticsearch_cluster_node_roles)
+     | selectattr('1', 'contains', 'master') | map('first') | list }}
+
+# "10.0.0.11:9300" for every master-eligible node: discovery.seed_hosts.
+elasticsearch_seed_hosts: >-
+  {{ elasticsearch_cluster_publish_hosts | zip(elasticsearch_cluster_transport_ports, elasticsearch_cluster_node_roles)
+     | selectattr('2', 'contains', 'master')
+     | map('batch', 2) | map('first') | map('join', ':') | list }}
+
+# The node names of every master-eligible node: cluster.initial_master_nodes,
+# for the first start of a new cluster only.
+elasticsearch_initial_master_nodes: >-
+  {{ elasticsearch_cluster_node_names | zip(elasticsearch_cluster_node_roles)
+     | selectattr('1', 'contains', 'master') | map('first') | list }}
+
+# The host of this play that does the cluster-wide work (security, waiting
+# for the whole cluster, rolling restarts) for its cluster: the first of the
+# cluster's hosts in the play. A play can hold several clusters — two
+# standalone nodes are two — and each gets its own.
+elasticsearch_play_leader: "{{ elasticsearch_cluster_hosts | select('in', ansible_play_hosts) | first | default(inventory_hostname) }}"
+elasticsearch_is_play_leader: "{{ inventory_hostname == elasticsearch_play_leader }}"
+
+elasticsearch_is_master: "{{ 'master' in elasticsearch_node_roles }}"
+
+# A container shares its host's kernel, whose settings it cannot change.
+elasticsearch_in_container: >-
+  {{ ansible_facts['virtualization_role'] | default('') == 'guest'
+     and ansible_facts['virtualization_type'] | default('') in ['docker', 'podman', 'container', 'containerd', 'lxc'] }}
+elasticsearch_is_data: "{{ elasticsearch_node_roles | select('match', '^data') | list | length > 0 }}"
+
+# --------------------------------------------------------------------------
+# TLS
+# --------------------------------------------------------------------------
+
+# The names and addresses in this node's certificate. DNS or IP is decided
+# when the certificate is issued.
+elasticsearch_tls_names: >-
+  {{ [inventory_hostname, ansible_facts['hostname'], ansible_facts['fqdn'], 'localhost', '127.0.0.1',
+      elasticsearch_publish_host] + elasticsearch_tls_extra_sans | map('regex_replace', '^(DNS|IP):', '') | list }}
+
+# --------------------------------------------------------------------------
+# The rest of the stack, for the upgrade's compatibility check
+# --------------------------------------------------------------------------
+
+# The release each component's hosts are set to go to: the component's own
+# variable, else elastic_version, else elasticsearch_version. Read from the
+# inventory, like everything about other hosts.
+elasticsearch_stack_kibana_targets: >-
+  {{ groups[elastic_kibana_group | default('kibana')] | default([]) | map('extract', hostvars) | map(attribute='kibana_version', default='')
+     | zip(groups[elastic_kibana_group | default('kibana')] | default([]) | map('extract', hostvars)
+           | map(attribute='elastic_version', default=elasticsearch_version))
+     | map('select') | map('first') | unique | community.general.version_sort | list }}
+elasticsearch_stack_logstash_targets: >-
+  {{ groups[elastic_logstash_group | default('logstash')] | default([]) | map('extract', hostvars) | map(attribute='logstash_version', default='')
+     | zip(groups[elastic_logstash_group | default('logstash')] | default([]) | map('extract', hostvars)
+           | map(attribute='elastic_version', default=elasticsearch_version))
+     | map('select') | map('first') | unique | community.general.version_sort | list }}
+elasticsearch_stack_fleet_targets: >-
+  {{ groups[elastic_fleet_server_group | default('fleet_server')] | default([]) | map('extract', hostvars) | map(attribute='fleetserver_version', default='')
+     | zip(groups[elastic_fleet_server_group | default('fleet_server')] | default([]) | map('extract', hostvars)
+           | map(attribute='elastic_version', default=elasticsearch_version))
+     | map('select') | map('first') | unique | community.general.version_sort | list }}
+elasticsearch_stack_agent_targets: >-
+  {{ groups[elastic_agent_group | default('elastic_agent')] | default([]) | map('extract', hostvars) | map(attribute='elastic_agent_version', default='')
+     | zip(groups[elastic_agent_group | default('elastic_agent')] | default([]) | map('extract', hostvars)
+           | map(attribute='elastic_version', default=elasticsearch_version))
+     | map('select') | map('first') | unique | community.general.version_sort | list }}
+
+# Kibana's URL, for its Upgrade Assistant, from the first host of its group.
+elasticsearch_stack_kibana_host: "{{ groups[elastic_kibana_group | default('kibana')] | default([]) | first | default('') }}"
+elasticsearch_stack_kibana_url: >-
+  {{ ('https://' ~ (hostvars[elasticsearch_stack_kibana_host]['kibana_publish_host']
+                    | default(hostvars[elasticsearch_stack_kibana_host]['ansible_host'] | default(elasticsearch_stack_kibana_host)))
+      ~ ':' ~ hostvars[elasticsearch_stack_kibana_host]['kibana_port'] | default(5601))
+     if elasticsearch_stack_kibana_host | length > 0 else '' }}

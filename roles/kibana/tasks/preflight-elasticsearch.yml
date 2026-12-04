@@ -1,0 +1,97 @@
+---
+# Asks the cluster itself, before anything is installed, whether Kibana can
+# reach it with the CA it will trust and the credentials it will use, and
+# which release it runs. The CA goes into a temporary file for the question,
+# because Kibana's own certificate directory does not exist yet.
+
+- name: "ALL | Read the CA certificate Kibana will trust for Elasticsearch"
+  ansible.builtin.include_tasks: ca-read.yml
+  when: kibana_elasticsearch_ca_source != 'system'
+
+- name: "ALL | Ask Elasticsearch which release it runs"
+  when: kibana_elasticsearch_ca_source != 'system'
+  block:
+    - name: "ALL | Create a temporary file for the CA certificate"
+      ansible.builtin.tempfile:
+        state: file
+        suffix: .crt
+      register: kibana_preflight_ca_file
+      check_mode: false
+      changed_when: false
+
+    - name: "ALL | Write the CA certificate into the temporary file"
+      ansible.builtin.copy:
+        content: "{{ kibana_elasticsearch_ca_pem }}"
+        dest: "{{ kibana_preflight_ca_file.path }}"
+        mode: "0600"
+      check_mode: false
+      changed_when: false
+
+    - name: "ALL | Ask the first Elasticsearch URL for its release, trusting only that CA"
+      ansible.builtin.uri:
+        url: "{{ kibana_elasticsearch_urls | first }}/"
+        url_username: "{{ kibana_elasticsearch_admin_username }}"
+        url_password: "{{ kibana_elasticsearch_admin_password }}"
+        force_basic_auth: true
+        ca_path: "{{ kibana_preflight_ca_file.path }}"
+        status_code: [200, 401, 403]
+      register: kibana_preflight_elasticsearch
+      check_mode: false
+      no_log: "{{ kibana_no_log | bool }}"
+  rescue:
+    - name: "ALL | Stop, because Elasticsearch is not reachable"
+      ansible.builtin.fail:
+        msg: >-
+          {{ kibana_elasticsearch_urls | first }} could not be reached over TLS
+          from {{ inventory_hostname }}, trusting only the cluster's CA. Check
+          that Elasticsearch runs, that its certificate names that address,
+          and that the firewall lets this host through.
+  always:
+    - name: "ALL | Remove the temporary CA file"
+      ansible.builtin.file:
+        path: "{{ kibana_preflight_ca_file.path }}"
+        state: absent
+      check_mode: false
+      changed_when: false
+      when: kibana_preflight_ca_file.path is defined
+
+- name: "ALL | Ask Elasticsearch which release it runs, trusting the system's CAs"
+  ansible.builtin.uri:
+    url: "{{ kibana_elasticsearch_urls | first }}/"
+    url_username: "{{ kibana_elasticsearch_admin_username }}"
+    url_password: "{{ kibana_elasticsearch_admin_password }}"
+    force_basic_auth: true
+    status_code: [200, 401, 403]
+  register: kibana_preflight_elasticsearch_system
+  check_mode: false
+  no_log: "{{ kibana_no_log | bool }}"
+  when: kibana_elasticsearch_ca_source == 'system'
+
+- name: "ALL | Ensure the admin credentials work"
+  ansible.builtin.assert:
+    that:
+      - kibana_preflight_es.status == 200
+    fail_msg: >-
+      Elasticsearch answered {{ kibana_preflight_es.status }} to
+      {{ kibana_elasticsearch_admin_username }}. Check
+      kibana_elasticsearch_admin_username and kibana_elasticsearch_admin_password.
+    quiet: true
+  vars:
+    kibana_preflight_es: "{{ kibana_preflight_elasticsearch if kibana_elasticsearch_ca_source != 'system' else kibana_preflight_elasticsearch_system }}"
+
+# Kibana refuses to start against an older Elasticsearch, and Elastic
+# supports it only on the same major and minor release.
+- name: "ALL | Ensure Kibana's release is compatible with the cluster's"
+  ansible.builtin.assert:
+    that:
+      - kibana_elasticsearch_running_version is regex('^' ~ kibana_version_minor | regex_escape ~ '\.')
+      - kibana_version is version(kibana_elasticsearch_running_version, '<=')
+    fail_msg: >-
+      Elasticsearch runs {{ kibana_elasticsearch_running_version }} and
+      kibana_version asks for {{ kibana_version }}. Kibana has to be on the
+      same major and minor release as Elasticsearch, and not newer. Upgrade
+      Elasticsearch first.
+    quiet: true
+  vars:
+    kibana_preflight_es: "{{ kibana_preflight_elasticsearch if kibana_elasticsearch_ca_source != 'system' else kibana_preflight_elasticsearch_system }}"
+    kibana_elasticsearch_running_version: "{{ kibana_preflight_es.json.version.number }}"

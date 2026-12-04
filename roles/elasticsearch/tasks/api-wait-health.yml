@@ -1,0 +1,55 @@
+---
+# Waits, through elasticsearch_api_host, until the cluster has the health
+# elasticsearch_wait_health asks for and no shard is still moving.
+#
+# elasticsearch_wait_allow_mixed_yellow is for a rolling upgrade: while nodes
+# run different releases, a replica cannot be allocated to a node older than
+# its primary, so a cluster can stay yellow until the last data node is
+# upgraded. Elastic documents that as expected, and it is only accepted when
+# the cluster really does run mixed releases.
+
+- name: "ALL | Wait for the cluster to reach the required health: {{ elasticsearch_wait_health }}"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_api_url }}/_cluster/health"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+    status_code: [200, 408, 503]
+  become: true
+  delegate_to: "{{ elasticsearch_api_host }}"
+  register: elasticsearch_api_health
+  until: >-
+    elasticsearch_api_health.status == 200
+    and elasticsearch_api_health.json.initializing_shards == 0
+    and elasticsearch_api_health.json.relocating_shards == 0
+    and (elasticsearch_health_rank[elasticsearch_api_health.json.status] >= elasticsearch_health_rank[elasticsearch_wait_health]
+         or (elasticsearch_wait_allow_mixed_yellow | default(false) | bool
+             and elasticsearch_api_health.json.status == 'yellow'))
+  retries: "{{ elasticsearch_wait_retries | default(elasticsearch_validate_retries) | int }}"
+  delay: "{{ elasticsearch_wait_delay | default(elasticsearch_validate_delay) | int }}"
+  no_log: "{{ elasticsearch_no_log | bool }}"
+
+- name: "ALL | Read the releases the cluster's nodes run"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_api_url }}/_cat/nodes?h=name,version&format=json"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+  become: true
+  delegate_to: "{{ elasticsearch_api_host }}"
+  register: elasticsearch_api_versions
+  no_log: "{{ elasticsearch_no_log | bool }}"
+  when: elasticsearch_api_health.json.status == 'yellow' and elasticsearch_wait_allow_mixed_yellow | default(false) | bool
+
+- name: "ALL | Ensure a yellow cluster is one that runs mixed releases"
+  ansible.builtin.assert:
+    that:
+      - elasticsearch_api_versions.json | map(attribute='version') | unique | length > 1
+    fail_msg: >-
+      The cluster is yellow and every node runs the same release, so that is
+      not the yellow a rolling upgrade leaves behind. Find the unassigned
+      shards with GET _cluster/allocation/explain.
+    quiet: true
+  when: elasticsearch_api_health.json.status == 'yellow' and elasticsearch_wait_allow_mixed_yellow | default(false) | bool

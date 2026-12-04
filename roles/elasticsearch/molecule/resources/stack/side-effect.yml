@@ -1,0 +1,34 @@
+---
+# playbooks/elastic-upgrade.yml twice: as an operator's dry run with --check,
+# which has to plan every host and change nothing, and then for real.
+
+- name: Plan the upgrade of the whole stack with --check
+  hosts: localhost
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Run playbooks/elastic-upgrade.yml with --check"
+      ansible.builtin.command:
+        argv:
+          - ansible-playbook
+          - --check
+          - --inventory
+          - "{{ ansible_inventory_sources | first }}"
+          - --extra-vars
+          - "elastic_version={{ elastic_test_target_version }} elastic_upgrade_enabled=true"
+          - "{{ playbook_dir }}/../../../../../playbooks/elastic-upgrade.yml"
+      register: elasticsearch_stack_test_dry_run
+      changed_when: false
+
+    - name: "ALL | Assert the dry run planned every host and changed nothing"
+      ansible.builtin.assert:
+        that:
+          - elasticsearch_stack_test_dry_run.stdout is search('st-' ~ item ~ ' \| [a-z_]+ \| PLANNED')
+          - elasticsearch_stack_test_dry_run.stdout is not search('changed=[1-9]')
+      loop: [es01, es02, es03, kibana, logstash, fleet, agent]
+
+- name: Upgrade the whole stack
+  ansible.builtin.import_playbook: ../../../../../playbooks/elastic-upgrade.yml
+  vars:
+    elastic_version: "{{ elastic_test_target_version }}"
+    elastic_upgrade_enabled: true

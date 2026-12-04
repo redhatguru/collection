@@ -1,0 +1,200 @@
+---
+# This role is the stack's certificate authority. With the internal CA it:
+#
+#   1. creates the CA on elasticsearch_ca_host, whose key never leaves it;
+#   2. issues a certificate for every node of this cluster, and for every host
+#      of the component groups in elasticsearch_certificate_consumers (Kibana,
+#      Fleet Server, Logstash), into the CA host's store,
+#      <elasticsearch_ca_dir>/issued/<host>/<component>.{key,crt};
+#   3. installs this node's own key and certificate from that store.
+#
+# The kibana, fleetserver and logstash roles only consume: they copy their
+# host's files from the store, and issue nothing themselves. A host added to
+# one of those groups later gets its certificate the next time this role runs
+# (`--tags tls` is enough).
+#
+# With "file", the node uses certificates from the control node instead, and
+# the store is not used.
+
+- name: "ALL | Ensure the certificate directory exists and only Elasticsearch can read it"
+  ansible.builtin.file:
+    path: "{{ elasticsearch_certs_dir }}"
+    state: directory
+    owner: root
+    group: elasticsearch
+    mode: "0750"
+  become: true
+
+# Every node runs the CA tasks against its own CA host, one node at a time:
+# the first creates the CA, the others find it in place. Nodes of different
+# clusters in one play can have different CA hosts, which a run_once would miss.
+- name: "ALL | Ensure the internal CA exists and has issued the stack's certificates"
+  when: elasticsearch_tls_certificate_source == 'internal-ca'
+  block:
+    - name: "ALL | Ensure the CA host has the library the certificate modules need"
+      ansible.builtin.package:
+        name: python3-cryptography
+        state: present
+      become: true
+      delegate_to: "{{ elasticsearch_ca_host }}"
+      throttle: 1
+
+    - name: "ALL | Ensure the CA directory exists on the CA host and only root can enter it"
+      ansible.builtin.file:
+        path: "{{ elasticsearch_ca_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      become: true
+      delegate_to: "{{ elasticsearch_ca_host }}"
+      throttle: 1
+
+    - name: "ALL | Ensure the CA private key exists on the CA host"
+      community.crypto.openssl_privatekey:
+        path: "{{ elasticsearch_ca_key_path }}"
+        size: 4096
+        owner: root
+        group: root
+        mode: "0600"
+      become: true
+      delegate_to: "{{ elasticsearch_ca_host }}"
+      throttle: 1
+
+    - name: "ALL | Build the signing request for the CA certificate"
+      community.crypto.openssl_csr_pipe:
+        privatekey_path: "{{ elasticsearch_ca_key_path }}"
+        common_name: "{{ elasticsearch_ca_common_name }}"
+        basic_constraints:
+          - "CA:TRUE"
+        basic_constraints_critical: true
+        key_usage:
+          - keyCertSign
+          - cRLSign
+        key_usage_critical: true
+        use_common_name_for_san: false
+      become: true
+      delegate_to: "{{ elasticsearch_ca_host }}"
+      throttle: 1
+      changed_when: false
+      register: elasticsearch_ca_csr
+
+    - name: "ALL | Ensure the CA certificate exists on the CA host"
+      community.crypto.x509_certificate:
+        path: "{{ elasticsearch_ca_certificate_path }}"
+        privatekey_path: "{{ elasticsearch_ca_key_path }}"
+        csr_content: "{{ elasticsearch_ca_csr.csr }}"
+        provider: selfsigned
+        selfsigned_not_after: "+{{ elasticsearch_ca_days | int }}d"
+        owner: root
+        group: root
+        mode: "0644"
+      become: true
+      delegate_to: "{{ elasticsearch_ca_host }}"
+      throttle: 1
+
+    # A node's certificate serves HTTP and the transport layer, where nodes
+    # authenticate each other: server and client use both.
+    - name: "ALL | Ensure the CA has issued this node's certificate"
+      ansible.builtin.include_tasks: certificate-issue.yml
+      vars:
+        elasticsearch_issue_host: "{{ inventory_hostname }}"
+        elasticsearch_issue_component: elasticsearch
+        elasticsearch_issue_names: "{{ elasticsearch_tls_names }}"
+        elasticsearch_issue_usages: [serverAuth, clientAuth]
+
+    - name: "ALL | Work out which certificates the stack's other components need"
+      ansible.builtin.set_fact:
+        elasticsearch_certificate_consumer_hosts: >-
+          {{ elasticsearch_certificate_consumer_hosts | default([])
+             + [{'host': item.1,
+                 'component': item.0.component,
+                 'names': [item.1,
+                           hostvars[item.1][item.0.publish_host_var] | default(hostvars[item.1]['ansible_host'] | default('')),
+                           hostvars[item.1]['ansible_facts']['fqdn'] | default(''),
+                           'localhost', '127.0.0.1']
+                          + hostvars[item.1][item.0.extra_names_var] | default([])
+                            | map('regex_replace', '^(DNS|IP):', '') | list}] }}
+      loop: "{{ elasticsearch_certificate_consumers | product(groups['all']) | list }}"
+      loop_control:
+        label: "{{ item.1 }} ({{ item.0.component }})"
+      when:
+        - inventory_hostname == ansible_play_hosts | first
+        - item.1 in groups[item.0.group] | default([])
+
+    - name: "ALL | Ensure the CA has issued the certificates of the stack's other components"
+      ansible.builtin.include_tasks: certificate-issue.yml
+      loop: "{{ elasticsearch_certificate_consumer_hosts | default([]) }}"
+      loop_control:
+        loop_var: elasticsearch_consumer
+        label: "{{ elasticsearch_consumer.host }} ({{ elasticsearch_consumer.component }})"
+      vars:
+        elasticsearch_issue_host: "{{ elasticsearch_consumer.host }}"
+        elasticsearch_issue_component: "{{ elasticsearch_consumer.component }}"
+        elasticsearch_issue_names: "{{ elasticsearch_consumer.names }}"
+        elasticsearch_issue_usages: [serverAuth]
+      when: inventory_hostname == ansible_play_hosts | first
+
+    - name: "ALL | Read this node's files from the CA host's store"
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      become: true
+      delegate_to: "{{ elasticsearch_ca_host }}"
+      register: elasticsearch_issued_files
+      no_log: "{{ elasticsearch_no_log | bool }}"
+      loop:
+        - "{{ elasticsearch_ca_certificate_path }}"
+        - "{{ elasticsearch_ca_dir }}/issued/{{ inventory_hostname }}/elasticsearch.crt"
+        - "{{ elasticsearch_ca_dir }}/issued/{{ inventory_hostname }}/elasticsearch.key"
+
+    - name: "ALL | Ensure the node has the CA, its certificate and its key"
+      ansible.builtin.copy:
+        content: "{{ item.0.content | b64decode }}"
+        dest: "{{ item.1.dest }}"
+        owner: root
+        group: elasticsearch
+        mode: "{{ item.1.mode }}"
+      become: true
+      loop: >-
+        {{ elasticsearch_issued_files.results | zip([
+             {'dest': elasticsearch_ca_certificate, 'mode': '0644'},
+             {'dest': elasticsearch_node_certificate, 'mode': '0644'},
+             {'dest': elasticsearch_node_key, 'mode': '0640'}]) | list }}
+      loop_control:
+        label: "{{ item.1.dest }}"
+      no_log: "{{ elasticsearch_no_log | bool }}"
+      notify: "ALL | Restart Elasticsearch so it runs the current release, configuration and certificates"
+
+- name: "ALL | Ensure the node uses the certificates supplied for it"
+  when: elasticsearch_tls_certificate_source == 'file'
+  block:
+    - name: "ALL | Ensure the supplied CA certificate is in place"
+      ansible.builtin.copy:
+        src: "{{ elasticsearch_tls_ca_certificate_file }}"
+        dest: "{{ elasticsearch_ca_certificate }}"
+        owner: root
+        group: elasticsearch
+        mode: "0644"
+      become: true
+      notify: "ALL | Restart Elasticsearch so it runs the current release, configuration and certificates"
+
+    - name: "ALL | Ensure the supplied node certificate is in place"
+      ansible.builtin.copy:
+        src: "{{ elasticsearch_tls_certificate_file }}"
+        dest: "{{ elasticsearch_node_certificate }}"
+        owner: root
+        group: elasticsearch
+        mode: "0644"
+      become: true
+      notify: "ALL | Restart Elasticsearch so it runs the current release, configuration and certificates"
+
+    - name: "ALL | Ensure the supplied node key is in place"
+      ansible.builtin.copy:
+        src: "{{ elasticsearch_tls_key_file }}"
+        dest: "{{ elasticsearch_node_key }}"
+        owner: root
+        group: elasticsearch
+        mode: "0640"
+      become: true
+      no_log: "{{ elasticsearch_no_log | bool }}"
+      notify: "ALL | Restart Elasticsearch so it runs the current release, configuration and certificates"

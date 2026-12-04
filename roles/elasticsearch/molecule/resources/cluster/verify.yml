@@ -1,0 +1,104 @@
+---
+# Checks the cluster as a whole, and then every node in it.
+
+- name: Verify the cluster
+  hosts: es-01
+  gather_facts: false
+  vars:
+    elasticsearch_test_api: "https://10.10.40.11:9200"
+
+  tasks:
+    - name: "ALL | Read the cluster's health, nodes and test data"
+      ansible.builtin.uri:
+        url: "{{ elasticsearch_test_api }}/{{ item }}"
+        url_username: elastic
+        url_password: "{{ elasticsearch_elastic_password }}"
+        force_basic_auth: true
+        ca_path: /etc/elasticsearch/certs/ca.crt
+      become: true
+      register: elasticsearch_test_cluster
+      loop:
+        - _cluster/health?wait_for_status=green&timeout=120s
+        - _nodes?filter_path=nodes.*.name,nodes.*.roles,nodes.*.version
+        - _cat/master?format=json
+        - molecule-data/_count
+        - _cluster/settings?filter_path=persistent.cluster.routing.allocation.enable
+
+    - name: "ALL | Assert a green five-node cluster on the target release that kept its data"
+      ansible.builtin.assert:
+        that:
+          - elasticsearch_test_health.status == 'green'
+          - elasticsearch_test_health.number_of_nodes == 5
+          - elasticsearch_test_health.number_of_data_nodes == 3
+          - elasticsearch_test_health.unassigned_shards == 0
+          - elasticsearch_test_nodes | map(attribute='version') | unique | list == [elasticsearch_test_target_version]
+          - elasticsearch_test_roles['es-01'] == ['data', 'ingest', 'master']
+          - elasticsearch_test_roles['es-03'] == ['data', 'ingest']
+          - elasticsearch_test_roles['es-04'] == ['master']
+          - elasticsearch_test_roles['es-05'] == []
+          - elasticsearch_test_cluster.results[2].json[0].node in ['es-01', 'es-02', 'es-04']
+          - elasticsearch_test_cluster.results[3].json.count == 100
+          - elasticsearch_test_cluster.results[4].json | length == 0
+      vars:
+        elasticsearch_test_health: "{{ elasticsearch_test_cluster.results[0].json }}"
+        elasticsearch_test_nodes: "{{ elasticsearch_test_cluster.results[1].json.nodes.values() | list }}"
+        elasticsearch_test_roles: >-
+          {{ dict(elasticsearch_test_nodes | map(attribute='name')
+                  | zip(elasticsearch_test_nodes | map(attribute='roles') | map('sort'))) }}
+
+- name: Verify every node
+  hosts: elasticsearch_cluster
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Read the node's configuration"
+      ansible.builtin.slurp:
+        src: /etc/elasticsearch/elasticsearch.yml
+      become: true
+      register: elasticsearch_test_config
+
+    - name: "ALL | Assert the node discovers the three master-eligible nodes and no longer bootstraps"
+      ansible.builtin.assert:
+        that:
+          - elasticsearch_test_config_parsed['discovery.seed_hosts'] == ['10.10.40.11:9300', '10.10.40.12:9300', '10.10.40.14:9300']
+          - "'cluster.initial_master_nodes' not in elasticsearch_test_config_parsed"
+          - "'discovery.type' not in elasticsearch_test_config_parsed"
+          - elasticsearch_test_config_parsed['node.roles'] == elasticsearch_node_roles
+      vars:
+        elasticsearch_test_config_parsed: "{{ elasticsearch_test_config.content | b64decode | from_yaml }}"
+
+    - name: "ALL | Read the node certificate"
+      community.crypto.x509_certificate_info:
+        path: /etc/elasticsearch/certs/node.crt
+      become: true
+      register: elasticsearch_test_certificate
+
+    - name: "ALL | Check whether this node holds the CA's key"
+      ansible.builtin.stat:
+        path: /etc/elastic-ca/ca.key
+      become: true
+      register: elasticsearch_test_ca_key
+
+    - name: "ALL | Assert the node's certificate comes from the CA on es-01, whose key never left it"
+      ansible.builtin.assert:
+        that:
+          - elasticsearch_test_certificate.issuer.commonName == 'Elastic Stack CA'
+          - ('IP:' ~ elasticsearch_publish_host) in elasticsearch_test_certificate.subject_alt_name
+          - elasticsearch_test_ca_key.stat.exists == (inventory_hostname == 'es-01')
+
+    - name: "RHEL | Read the firewalld rules"
+      ansible.builtin.command:
+        argv: [firewall-cmd, --list-rich-rules]
+      become: true
+      register: elasticsearch_test_firewalld
+      changed_when: false
+      when: ansible_facts['os_family'] == 'RedHat'
+
+    - name: "RHEL | Assert the transport port is open to the cluster's nodes and nothing else"
+      ansible.builtin.assert:
+        that:
+          - >-
+            elasticsearch_test_firewalld.stdout_lines | select('search', 'port="9300"')
+            | map('regex_search', 'address="([^"]+)"', '\1') | flatten | sort
+            == ['10.10.40.11', '10.10.40.12', '10.10.40.13', '10.10.40.14', '10.10.40.15']
+      when: ansible_facts['os_family'] == 'RedHat'

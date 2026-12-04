@@ -1,0 +1,49 @@
+---
+# The same layout as the other Elastic roles' reports, and the same facts the
+# central report in playbooks/elastic-stack.yml reads. Nothing here prints a
+# password, a token or a key.
+
+- name: "ALL | Record this host's deployment report"
+  ansible.builtin.set_fact:
+    kibana_report:
+      component: Kibana
+      status: "{{ kibana_report_status }}"
+      validation: "{{ 'PASSED' if kibana_validated | default(false) | bool else 'FAILED' }}"
+      version: "{{ kibana_version }}"
+      previous_version: "{{ kibana_version_before | default('', true) }}"
+      url: "{{ kibana_public_base_url }}"
+      elasticsearch: "{{ kibana_elasticsearch_urls }}"
+    kibana_report_status_line: >-
+      {{ kibana_report_status }}{{ (' from ' ~ kibana_version_before) if kibana_report_status == 'UPGRADED' else '' }}
+    kibana_report_validation_line: >-
+      {{ 'PASSED' if kibana_validated | default(false) | bool
+         else 'FAILED' ~ ((' — ' ~ kibana_validation_error) if kibana_validation_error is defined else '') }}
+  vars:
+    kibana_report_status: >-
+      {{ 'INSTALLED' if kibana_version_before | length == 0
+         else ('UPGRADED' if kibana_version_before != kibana_version else 'UNCHANGED') }}
+
+- name: "ALL | Print the Kibana deployment report"
+  ansible.builtin.debug:
+    msg:
+      - "===================================================="
+      - "KIBANA DEPLOYMENT REPORT"
+      - "===================================================="
+      - "Installation"
+      - "  Status            : {{ kibana_report_status_line }}"
+      - "  Validation        : {{ kibana_report_validation_line }}"
+      - "  Host              : {{ inventory_hostname }}"
+      - "  Version           : {{ kibana_version }}"
+      - "  Package           : {{ kibana_package_name }}, {{ 'held' if kibana_package_hold | bool else 'not held' }}"
+      - "  Service           : {{ kibana_validate_overall | default('not checked') }}"
+      - "Connectivity"
+      - "  Kibana URL        : {{ kibana_public_base_url }}"
+      - "  Elasticsearch     : {{ kibana_elasticsearch_urls | join(', ') }}"
+      - "  TLS               : enabled ({{ 'internal CA on ' ~ kibana_ca_host if kibana_tls_certificate_source == 'internal-ca' else 'supplied files' }})"
+      - "  Elasticsearch CA  : {{ kibana_elasticsearch_ca_source | replace('ca_host', 'from ' ~ kibana_ca_host) }}"
+      - "Security"
+      - "  Kibana server     : service account elastic/kibana, token {{ kibana_service_token_name }}"
+      - "  Secrets           : in the Kibana keystore"
+      - "  Sign in as        : a user with Kibana privileges (e.g. one from elasticsearch_users)"
+      - "  Firewall          : {{ 'managed' if kibana_firewall_enabled | bool else 'not managed' }}"
+      - "===================================================="

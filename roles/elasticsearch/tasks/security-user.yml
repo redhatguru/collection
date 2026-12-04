@@ -1,0 +1,93 @@
+---
+- name: "ALL | Read the user from the cluster: {{ elasticsearch_user.username }}"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_api_url }}/_security/user/{{ elasticsearch_user.username | urlencode }}"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+    status_code: [200, 404]
+  become: true
+  register: elasticsearch_user_current
+  check_mode: false
+  no_log: "{{ elasticsearch_no_log | bool }}"
+
+- name: "ALL | Describe the user as the cluster should have it: {{ elasticsearch_user.username }}"
+  ansible.builtin.set_fact:
+    elasticsearch_user_desired:
+      roles: "{{ elasticsearch_user.roles }}"
+      full_name: "{{ elasticsearch_user.full_name | default(None) }}"
+      email: "{{ elasticsearch_user.email | default(None) }}"
+      metadata: "{{ elasticsearch_user.metadata | default({}) }}"
+      enabled: "{{ elasticsearch_user.enabled | default(true) | bool }}"
+
+- name: "ALL | Ensure the user exists: {{ elasticsearch_user.username }}"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_api_url }}/_security/user/{{ elasticsearch_user.username | urlencode }}"
+    method: PUT
+    body_format: json
+    body: "{{ elasticsearch_user_desired | combine({'password': elasticsearch_user.password}) }}"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+  become: true
+  changed_when: true
+  no_log: "{{ elasticsearch_no_log | bool }}"
+  when: elasticsearch_user_current.status == 404
+
+# Without a password the API updates the user and leaves its password alone.
+- name: "ALL | Ensure the user has the roles and details the variables describe: {{ elasticsearch_user.username }}"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_api_url }}/_security/user/{{ elasticsearch_user.username | urlencode }}"
+    method: PUT
+    body_format: json
+    body: "{{ elasticsearch_user_desired }}"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+  become: true
+  changed_when: true
+  no_log: "{{ elasticsearch_no_log | bool }}"
+  when:
+    - elasticsearch_user_current.status == 200
+    - >-
+      (elasticsearch_user_current.json[elasticsearch_user.username] | dict2items
+       | selectattr('key', 'in', elasticsearch_user_desired.keys() | list) | items2dict) != elasticsearch_user_desired
+
+# The cluster stores a hash, so the only way to know whether the password is
+# still the one in the variables is to log in with it.
+- name: "ALL | Check whether the user can log in with its password: {{ elasticsearch_user.username }}"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_api_url }}/_security/_authenticate"
+    url_username: "{{ elasticsearch_user.username }}"
+    url_password: "{{ elasticsearch_user.password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+    status_code: [200, 401]
+  become: true
+  register: elasticsearch_user_login
+  check_mode: false
+  no_log: "{{ elasticsearch_no_log | bool }}"
+  when:
+    - elasticsearch_user_current.status == 200
+    - elasticsearch_user_desired.enabled | bool
+
+- name: "ALL | Ensure the user has the password from the variables: {{ elasticsearch_user.username }}"
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_api_url }}/_security/user/{{ elasticsearch_user.username | urlencode }}/_password"
+    method: POST
+    body_format: json
+    body:
+      password: "{{ elasticsearch_user.password }}"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_ca_certificate }}"
+  become: true
+  changed_when: true
+  no_log: "{{ elasticsearch_no_log | bool }}"
+  when:
+    - elasticsearch_user_login is not skipped
+    - elasticsearch_user_login.status | default(200) == 401

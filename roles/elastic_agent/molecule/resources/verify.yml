@@ -1,0 +1,107 @@
+---
+# Checks each agent after a restart, what Fleet says about it, and whether its
+# data reaches Elasticsearch — the last proving the output Fleet hands agents
+# trusts the cluster's CA.
+
+- name: Verify each agent
+  hosts: elastic_agent
+  gather_facts: true
+
+  tasks:
+    # A container cannot reboot; a restart still proves the service comes back
+    # with what is on disk, not with what a run left in memory.
+    - name: "ALL | Restart Elastic Agent before checking anything"
+      ansible.builtin.systemd_service:
+        name: elastic-agent
+        state: restarted
+      become: true
+
+    # The unit is still starting right after the restart; only a unit that
+    # stays down is a failure.
+    - name: "ALL | Wait for the service to be active again after the restart"
+      ansible.builtin.command:
+        argv: [systemctl, is-active, elastic-agent]
+      register: elastic_agent_test_active
+      changed_when: false
+      failed_when: false
+      until: elastic_agent_test_active.stdout == 'active'
+      retries: 30
+      delay: 10
+
+    - name: "ALL | Collect the state of the host's services"
+      ansible.builtin.service_facts:
+
+    - name: "ALL | Collect the versions of the packages installed on this host"
+      ansible.builtin.package_facts:
+
+    - name: "ALL | Assert Elastic Agent is the target release, enabled, and came back after the restart"
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['services']['elastic-agent.service']['state'] == 'running'
+          - ansible_facts['services']['elastic-agent.service']['status'] == 'enabled'
+          - ansible_facts['packages']['elastic-agent'][0]['version'] is match(elastic_agent_test_target_version | regex_escape ~ '$')
+
+    - name: "ALL | Wait for the agent to report itself healthy and connected to Fleet"
+      ansible.builtin.command:
+        argv: [elastic-agent, status, --output, json]
+      become: true
+      register: elastic_agent_test_status
+      changed_when: false
+      until: >-
+        elastic_agent_test_status.stdout | default('') is search('^\\s*\\{')
+        and (elastic_agent_test_status.stdout | from_json).state == 2
+        and (elastic_agent_test_status.stdout | from_json).FleetState | default(-1) == 2
+      retries: 60
+      delay: 5
+
+- name: Verify what Fleet and Elasticsearch say
+  hosts: elasticsearch_cluster
+  gather_facts: false
+
+  tasks:
+    - name: "ALL | Read the agents on the agent policy from Fleet"
+      ansible.builtin.uri:
+        url: "https://{{ inventory_hostname }}:5601/api/fleet/agents?perPage=100"
+        headers:
+          kbn-xsrf: "true"
+        url_username: elastic
+        url_password: "{{ elastic_agent_test_elastic_password }}"
+        force_basic_auth: true
+        ca_path: /etc/elasticsearch/certs/ca.crt
+      become: true
+      register: elastic_agent_test_fleet
+      until: >-
+        elastic_agent_test_fleet.json['items'] | selectattr('policy_id', 'match', '^ansible-agent-policy(#.*)?$')
+        | selectattr('status', 'equalto', 'online') | list | length == 2
+      retries: 30
+      delay: 10
+
+    - name: "ALL | Assert both agents are online on the target release"
+      ansible.builtin.assert:
+        that:
+          - elastic_agent_test_agents | length == 2
+          - elastic_agent_test_agents | map(attribute='agent.version') | unique | list == [elastic_agent_test_target_version]
+      vars:
+        elastic_agent_test_agents: >-
+          {{ elastic_agent_test_fleet.json['items'] | selectattr('policy_id', 'match', '^ansible-agent-policy(#.*)?$') | list }}
+
+    - name: "ALL | Wait for each agent's system metrics in Elasticsearch"
+      ansible.builtin.uri:
+        url: "https://localhost:9200/metrics-system.cpu-default/_count"
+        method: POST
+        body_format: json
+        body:
+          query:
+            term:
+              host.name: "{{ hostvars[item]['ansible_facts']['hostname'] }}"
+        url_username: elastic
+        url_password: "{{ elastic_agent_test_elastic_password }}"
+        force_basic_auth: true
+        ca_path: /etc/elasticsearch/certs/ca.crt
+        status_code: [200, 404]
+      become: true
+      register: elastic_agent_test_metrics
+      until: elastic_agent_test_metrics.status == 200 and elastic_agent_test_metrics.json.count > 0
+      retries: 30
+      delay: 10
+      loop: "{{ groups['elastic_agent'] }}"

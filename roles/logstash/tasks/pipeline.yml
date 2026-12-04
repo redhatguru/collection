@@ -1,0 +1,83 @@
+---
+# One pipeline: rendered into a staging directory, checked there by Logstash
+# itself, and only then copied to where the running Logstash reads it. A
+# pipeline that fails the check never reaches conf.d, and its staged copy is
+# removed so the next run checks it again rather than trusting it.
+
+- name: "ALL | Stage the pipeline for checking: {{ logstash_pipeline.id }}"
+  ansible.builtin.template:
+    src: pipeline.conf.j2
+    dest: "{{ logstash_validate_data_dir }}/pipelines/{{ logstash_pipeline.id }}.conf"
+    owner: logstash
+    group: logstash
+    mode: "0640"
+  become: true
+
+- name: "ALL | Read the checksums of the staged and the running pipeline: {{ logstash_pipeline.id }}"
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    checksum_algorithm: sha256
+  become: true
+  register: logstash_pipeline_files
+  loop:
+    - "{{ logstash_validate_data_dir }}/pipelines/{{ logstash_pipeline.id }}.conf"
+    - "{{ logstash_pipeline_dir }}/{{ logstash_pipeline.id }}.conf"
+
+- name: "ALL | Check and install the pipeline: {{ logstash_pipeline.id }}"
+  when: >-
+    not logstash_pipeline_files.results[1].stat.exists
+    or logstash_pipeline_files.results[0].stat.checksum | default('') != logstash_pipeline_files.results[1].stat.checksum
+  block:
+    # As the logstash user: Logstash refuses to run as root, and that is also
+    # the account the pipeline will run as. Through runuser rather than
+    # become_user: becoming one unprivileged user from another needs ACL
+    # support on the host for Ansible's own temporary files.
+    - name: "ALL | Have Logstash check the pipeline before it is used: {{ logstash_pipeline.id }}"
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - logstash
+          - --
+          - "{{ logstash_bin_dir }}/logstash"
+          - --path.settings
+          - "{{ logstash_conf_dir }}"
+          - --path.data
+          - "{{ logstash_validate_data_dir }}/data"
+          - --path.logs
+          - "{{ logstash_validate_data_dir }}/logs"
+          - --config.test_and_exit
+          - --log.level=error
+          - --path.config
+          - "{{ logstash_validate_data_dir }}/pipelines/{{ logstash_pipeline.id }}.conf"
+      environment:
+        LS_JAVA_OPTS: "-Djava.io.tmpdir={{ logstash_validate_data_dir }}/tmp"
+      become: true
+      register: logstash_pipeline_test
+      changed_when: false
+      check_mode: false
+
+    - name: "ALL | Ensure the checked pipeline is the one Logstash runs: {{ logstash_pipeline.id }}"
+      ansible.builtin.copy:
+        src: "{{ logstash_validate_data_dir }}/pipelines/{{ logstash_pipeline.id }}.conf"
+        dest: "{{ logstash_pipeline_dir }}/{{ logstash_pipeline.id }}.conf"
+        remote_src: true
+        owner: root
+        group: logstash
+        mode: "0640"
+      become: true
+      notify: "ALL | Restart Logstash so it runs the current release, configuration and pipelines"
+  rescue:
+    - name: "ALL | Remove the staged copy of the pipeline that failed: {{ logstash_pipeline.id }}"
+      ansible.builtin.file:
+        path: "{{ logstash_validate_data_dir }}/pipelines/{{ logstash_pipeline.id }}.conf"
+        state: absent
+      become: true
+
+    - name: "ALL | Stop, because the pipeline is not valid: {{ logstash_pipeline.id }}"
+      ansible.builtin.fail:
+        msg: >-
+          Pipeline {{ logstash_pipeline.id }} could not be checked or was
+          rejected; the running Logstash still has its previous version.
+          {{ ((logstash_pipeline_test.stdout_lines | default([]) | select('search', 'ERROR|FATAL|Expected') | list | join(' '))
+              or ansible_failed_result.msg | default(''))[:1500] }}

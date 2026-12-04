@@ -1,0 +1,29 @@
+---
+# Every Elastic role in this collection writes this same repository under the
+# same name, so a host that runs several components has one Elastic source,
+# not one per role.
+
+- name: "RHEL | Ensure the packages the role needs are installed"
+  ansible.builtin.dnf:
+    name:
+      - ca-certificates
+      - python3-cryptography
+      - python3-dnf-plugin-versionlock
+    state: present
+  become: true
+
+- name: "RHEL | Ensure the Elastic package signing key is trusted"
+  ansible.builtin.rpm_key:
+    key: "{{ kibana_repository_key_url }}"
+    state: present
+  become: true
+
+- name: "RHEL | Ensure the Elastic package repository for this major release is configured"
+  ansible.builtin.yum_repository:
+    name: elastic
+    description: "Elastic {{ kibana_version_major }}.x packages"
+    baseurl: "{{ kibana_yum_repository_url }}"
+    enabled: true
+    gpgcheck: true
+    gpgkey: "{{ kibana_repository_key_url }}"
+  become: true

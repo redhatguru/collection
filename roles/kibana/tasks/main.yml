@@ -1,0 +1,70 @@
+---
+# Kibana for the cluster in the inventory, or for one given by URL: check the
+# cluster runs a compatible release, install the pinned release from Elastic's
+# repository, give Kibana a certificate and a service account token, render
+# its configuration, and prove it is available.
+#
+# The upgrade is a separate entry point, tasks/upgrade.yml, run by
+# playbooks/elastic-upgrade.yml after Elasticsearch.
+
+- name: "ALL | Verify the variables, the host and the cluster before changing anything"
+  ansible.builtin.import_tasks: preflight.yml
+  tags: [kibana, preflight]
+
+- name: "ALL | Ensure Elastic's package repository is available"
+  ansible.builtin.include_tasks: "repository-{{ ansible_facts['os_family'] }}.yml"
+  tags: [kibana, repository]
+
+- name: "ALL | Ensure Kibana is installed at the pinned release and held there"
+  ansible.builtin.include_tasks: "packages-{{ ansible_facts['os_family'] }}.yml"
+  tags: [kibana, install]
+
+- name: "ALL | Stop here in check mode on a host where Kibana is not installed yet"
+  ansible.builtin.meta: end_host
+  when: ansible_check_mode and kibana_version_before | length == 0
+
+- name: "ALL | Ensure Kibana trusts the cluster and serves HTTPS"
+  ansible.builtin.import_tasks: tls.yml
+  tags: [kibana, tls]
+
+- name: "ALL | Ensure Kibana has a service account token Elasticsearch accepts"
+  ansible.builtin.import_tasks: service-token.yml
+  tags: [kibana, config]
+
+- name: "ALL | Ensure the keystore holds Kibana's secrets"
+  ansible.builtin.import_tasks: keystore.yml
+  tags: [kibana, config]
+
+- name: "ALL | Ensure Kibana's configuration matches the variables"
+  ansible.builtin.import_tasks: configure.yml
+  tags: [kibana, config]
+
+- name: "ALL | Open the host firewall for Kibana"
+  ansible.builtin.import_tasks: firewall.yml
+  tags: [kibana, firewall]
+  when: kibana_firewall_enabled | bool
+
+- name: "ALL | Ensure Kibana runs the current configuration"
+  ansible.builtin.import_tasks: service.yml
+  tags: [kibana, service]
+
+- name: "ALL | Verify Kibana, and report the outcome"
+  tags: [kibana, validate, report]
+  block:
+    - name: "ALL | Verify Kibana is available and connected"
+      ansible.builtin.import_tasks: validate.yml
+
+    - name: "ALL | Print the Kibana deployment report"
+      ansible.builtin.import_tasks: report.yml
+  rescue:
+    - name: "ALL | Record why the checks failed"
+      ansible.builtin.set_fact:
+        kibana_validated: false
+        kibana_validation_error: "{{ ansible_failed_result.msg | default('see the failed task above') }}"
+
+    - name: "ALL | Print the Kibana deployment report with the failed check"
+      ansible.builtin.import_tasks: report.yml
+
+    - name: "ALL | Stop, because the checks failed"
+      ansible.builtin.fail:
+        msg: "Kibana on {{ inventory_hostname }} failed its checks: {{ kibana_validation_error }}"

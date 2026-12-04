@@ -1,0 +1,11 @@
+---
+- name: "ALL | Ensure Logstash starts at boot and is running"
+  ansible.builtin.systemd_service:
+    name: "{{ logstash_service_name }}"
+    state: started
+    enabled: true
+    daemon_reload: true
+  become: true
+
+- name: "ALL | Apply any pending restart before Logstash is checked"
+  ansible.builtin.meta: flush_handlers
