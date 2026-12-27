@@ -354,7 +354,7 @@ application's hostname, and that `absent` removed the workload.
 
 ```bash
 pip install molecule "molecule-plugins[vagrant]" python-vagrant
-ansible-galaxy collection install -r requirements.yml community.vagrant
+ansible-galaxy collection install -r requirements.yml
 
 cd roles/k3s_app
 molecule test
