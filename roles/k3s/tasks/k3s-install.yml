@@ -4,19 +4,9 @@
 # and the upstream install script is then run from disk with
 # INSTALL_K3S_SKIP_DOWNLOAD=true, so all it does is write the systemd unit.
 
-- name: "ALL | Check whether a K3s systemd unit already exists on this node"
-  ansible.builtin.stat:
-    path: "/etc/systemd/system/{{ k3s_service_name }}.service"
-  register: k3s_unit_file
-
-# Read by the restart handler: on a first install K3s is started with the right
-# configuration already in place, so there is nothing to restart.
-- name: "ALL | Record whether this node was already running K3s before this run"
-  ansible.builtin.set_fact:
-    k3s_service_pre_existing: "{{ k3s_unit_file.stat.exists }}"
-
-- name: "ALL | Install the verified K3s binary for the requested release"
+- name: "ALL | Install the verified K3s binary on a node that does not run K3s yet"
   ansible.builtin.include_tasks: install-k3s-binary.yml
+  when: k3s_node_release | length == 0
 
 - name: "ALL | Download the official K3s install script"
   ansible.builtin.get_url:

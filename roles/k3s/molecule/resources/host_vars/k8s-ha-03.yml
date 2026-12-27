@@ -1,2 +1,2 @@
 ---
-k3s_test_subnet_prefix: "10.10.23"
+k3s_test_subnet_prefix: "192.168.59"

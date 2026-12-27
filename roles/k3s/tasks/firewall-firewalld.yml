@@ -20,16 +20,6 @@
   become: true
   when: k3s_firewall_manage_state | bool
 
-- name: "RHEL | Allow SSH so the firewall can never lock this node out"
-  ansible.posix.firewalld:
-    port: "{{ k3s_firewall_ssh_port }}/tcp"
-    zone: "{{ k3s_firewall_zone | default(omit, true) }}"
-    permanent: true
-    immediate: true
-    state: enabled
-  become: true
-  when: k3s_firewall_ssh_sources | length == 0
-
 - name: "RHEL | Allow SSH from the management networks only"
   ansible.posix.firewalld:
     rich_rule: "rule family=ipv4 source address={{ item }} port port={{ k3s_firewall_ssh_port }} protocol=tcp accept"
@@ -39,6 +29,27 @@
     state: enabled
   become: true
   loop: "{{ k3s_firewall_ssh_sources }}"
+
+- name: "RHEL | Ensure SSH is open to every source only when no management networks are set"
+  ansible.posix.firewalld:
+    port: "{{ k3s_firewall_ssh_port }}/tcp"
+    zone: "{{ k3s_firewall_zone | default(omit, true) }}"
+    permanent: true
+    immediate: true
+    state: "{{ 'enabled' if k3s_firewall_ssh_sources | length == 0 else 'disabled' }}"
+  become: true
+
+# The default zone of a stock RHEL installation allows the ssh service, which
+# would let every source past the rules above.
+- name: "RHEL | Ensure the predefined ssh service does not bypass the management networks"
+  ansible.posix.firewalld:
+    service: ssh
+    zone: "{{ k3s_firewall_zone | default(omit, true) }}"
+    permanent: true
+    immediate: true
+    state: disabled
+  become: true
+  when: k3s_firewall_ssh_sources | length > 0
 
 # Pod-to-pod, pod-to-service and pod-to-node traffic all originates inside
 # these CIDRs. Trusting them is what lets a pod reach the API server and
@@ -91,18 +102,6 @@
   loop_control:
     label: "{{ item.0 }}/udp from {{ item.1 }}"
 
-- name: "RHEL | Allow the Kubernetes API from anywhere for kubectl users"
-  ansible.posix.firewalld:
-    port: "{{ k3s_api_port }}/tcp"
-    zone: "{{ k3s_firewall_zone | default(omit, true) }}"
-    permanent: true
-    immediate: true
-    state: enabled
-  become: true
-  when:
-    - k3s_node_role == 'control-plane'
-    - k3s_firewall_api_sources | length == 0
-
 - name: "RHEL | Allow the Kubernetes API from the management networks only"
   ansible.posix.firewalld:
     rich_rule: "rule family=ipv4 source address={{ item }} port port={{ k3s_api_port }} protocol=tcp accept"
@@ -114,21 +113,18 @@
   loop: "{{ k3s_firewall_api_sources }}"
   when: k3s_node_role == 'control-plane'
 
-# MetalLB announces the ingress address from one node at a time and that node
-# can be any of them, so every node needs the ingress ports open.
-- name: "RHEL | Allow the ingress ports from anywhere"
+- name: "RHEL | Ensure the Kubernetes API is open to every source only when no management networks are set"
   ansible.posix.firewalld:
-    port: "{{ item }}/tcp"
+    port: "{{ k3s_api_port }}/tcp"
     zone: "{{ k3s_firewall_zone | default(omit, true) }}"
     permanent: true
     immediate: true
-    state: enabled
+    state: "{{ 'enabled' if k3s_firewall_api_sources | length == 0 else 'disabled' }}"
   become: true
-  loop: "{{ k3s_firewall_ingress_ports }}"
-  when:
-    - k3s_traefik_enabled | bool
-    - k3s_firewall_ingress_sources | length == 0
+  when: k3s_node_role == 'control-plane'
 
+# MetalLB announces the ingress address from one node at a time and that node
+# can be any of them, so every node needs the ingress ports open.
 - name: "RHEL | Allow the ingress ports from the permitted networks only"
   ansible.posix.firewalld:
     rich_rule: "rule family=ipv4 source address={{ item.1 }} port port={{ item.0 }} protocol=tcp accept"
@@ -140,6 +136,17 @@
   loop: "{{ k3s_firewall_ingress_ports | product(k3s_firewall_ingress_sources) | list }}"
   loop_control:
     label: "{{ item.0 }}/tcp from {{ item.1 }}"
+  when: k3s_traefik_enabled | bool
+
+- name: "RHEL | Ensure the ingress ports are open to every source only when no networks are set"
+  ansible.posix.firewalld:
+    port: "{{ item }}/tcp"
+    zone: "{{ k3s_firewall_zone | default(omit, true) }}"
+    permanent: true
+    immediate: true
+    state: "{{ 'enabled' if k3s_firewall_ingress_sources | length == 0 else 'disabled' }}"
+  become: true
+  loop: "{{ k3s_firewall_ingress_ports }}"
   when: k3s_traefik_enabled | bool
 
 - name: "RHEL | Allow the NodePort range"

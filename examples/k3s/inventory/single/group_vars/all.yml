@@ -45,6 +45,12 @@ k3s_metallb_address_pools:
   - name: default
     addresses:
       - 10.10.50.100-10.10.50.110
+  # Addresses for applications that need one of their own. Never handed out
+  # unasked, so the ingress and these applications cannot take each other's.
+  - name: applications
+    addresses:
+      - 10.10.50.111-10.10.50.130
+    auto_assign: false
 
 # --------------------------------------------------------------------------
 # Traefik — one shared address, every hostname points here (DNS model B)
@@ -80,6 +86,9 @@ k3s_validate_ingress_hosts:
 
 k3s_app_ingress_class: "traefik"
 k3s_app_ingress_namespace: "traefik"
+
+# Applications with service.type LoadBalancer take their address from here.
+k3s_app_load_balancer_pool: applications
 
 k3s_app_applications:
   # A worked example: unprivileged nginx, one replica, its own namespace,

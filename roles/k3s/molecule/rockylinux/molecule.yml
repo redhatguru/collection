@@ -20,7 +20,7 @@ platforms:
       - k8s_control_plane
     interfaces:
       - network_name: private_network
-        ip: 10.10.22.11
+        ip: 192.168.58.11
     instance_raw_config_args:
       - "vm.boot_timeout = 600"
     config_options:

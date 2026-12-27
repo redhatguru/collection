@@ -31,7 +31,7 @@
     kubeconfig: "{{ k3s_kubeconfig }}"
     binary_path: "{{ k3s_helm_binary }}"
     wait: true
-    wait_timeout: "{{ k3s_wait_timeout }}s"
+    timeout: "{{ k3s_wait_timeout }}s"
   become: true
 
 - name: "ALL | Ensure the cert-manager ClusterIssuers are declared"

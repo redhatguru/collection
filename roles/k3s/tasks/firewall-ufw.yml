@@ -15,17 +15,24 @@
     state: present
   become: true
 
-# Deliberately the first rule written, and written before ufw is enabled
+# ufw loads this file whenever it is enabled or reloaded, and at boot. The
+# packaged one sets some of the same keys, which would undo the hardening.
+- name: "DEBIAN | Ensure ufw does not undo the network hardening sysctl settings"
+  ansible.builtin.lineinfile:
+    path: /etc/ufw/sysctl.conf
+    regexp: "^#?{{ item.key | replace('.', '/') | regex_escape }}="
+    line: "{{ item.key | replace('.', '/') }}={{ item.value }}"
+  become: true
+  loop: "{{ k3s_sysctl_hardening_settings | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}={{ item.value }}"
+  when:
+    - k3s_hardening_enabled | bool
+    - k3s_sysctl_hardening_enabled | bool
+
+# Deliberately the first rules written, and written before ufw is enabled
 # further down, so enabling the firewall can never drop the SSH session this
 # play is running over.
-- name: "DEBIAN | Allow SSH so the firewall can never lock this node out"
-  community.general.ufw:
-    rule: allow
-    port: "{{ k3s_firewall_ssh_port | string }}"
-    proto: tcp
-  become: true
-  when: k3s_firewall_ssh_sources | length == 0
-
 - name: "DEBIAN | Allow SSH from the management networks only"
   community.general.ufw:
     rule: allow
@@ -34,6 +41,14 @@
     from_ip: "{{ item }}"
   become: true
   loop: "{{ k3s_firewall_ssh_sources }}"
+
+- name: "DEBIAN | Ensure SSH is open to every source only when no management networks are set"
+  community.general.ufw:
+    rule: allow
+    port: "{{ k3s_firewall_ssh_port | string }}"
+    proto: tcp
+    delete: "{{ k3s_firewall_ssh_sources | length > 0 }}"
+  become: true
 
 - name: "DEBIAN | Allow traffic from the pod and service networks to this node"
   community.general.ufw:
@@ -80,16 +95,6 @@
   loop_control:
     label: "{{ item.0 }}/udp from {{ item.1 }}"
 
-- name: "DEBIAN | Allow the Kubernetes API from anywhere for kubectl users"
-  community.general.ufw:
-    rule: allow
-    port: "{{ k3s_api_port | string }}"
-    proto: tcp
-  become: true
-  when:
-    - k3s_node_role == 'control-plane'
-    - k3s_firewall_api_sources | length == 0
-
 - name: "DEBIAN | Allow the Kubernetes API from the management networks only"
   community.general.ufw:
     rule: allow
@@ -100,19 +105,17 @@
   loop: "{{ k3s_firewall_api_sources }}"
   when: k3s_node_role == 'control-plane'
 
-# MetalLB announces the ingress address from one node at a time and that node
-# can be any of them, so every node needs the ingress ports open.
-- name: "DEBIAN | Allow the ingress ports from anywhere"
+- name: "DEBIAN | Ensure the Kubernetes API is open to every source only when no management networks are set"
   community.general.ufw:
     rule: allow
-    port: "{{ item | string }}"
+    port: "{{ k3s_api_port | string }}"
     proto: tcp
+    delete: "{{ k3s_firewall_api_sources | length > 0 }}"
   become: true
-  loop: "{{ k3s_firewall_ingress_ports }}"
-  when:
-    - k3s_traefik_enabled | bool
-    - k3s_firewall_ingress_sources | length == 0
+  when: k3s_node_role == 'control-plane'
 
+# MetalLB announces the ingress address from one node at a time and that node
+# can be any of them, so every node needs the ingress ports open.
 - name: "DEBIAN | Allow the ingress ports from the permitted networks only"
   community.general.ufw:
     rule: allow
@@ -123,6 +126,16 @@
   loop: "{{ k3s_firewall_ingress_ports | product(k3s_firewall_ingress_sources) | list }}"
   loop_control:
     label: "{{ item.0 }}/tcp from {{ item.1 }}"
+  when: k3s_traefik_enabled | bool
+
+- name: "DEBIAN | Ensure the ingress ports are open to every source only when no networks are set"
+  community.general.ufw:
+    rule: allow
+    port: "{{ item | string }}"
+    proto: tcp
+    delete: "{{ k3s_firewall_ingress_sources | length > 0 }}"
+  become: true
+  loop: "{{ k3s_firewall_ingress_ports }}"
   when: k3s_traefik_enabled | bool
 
 - name: "DEBIAN | Allow the NodePort range"

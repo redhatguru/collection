@@ -7,7 +7,7 @@
 
 # Pinned, because an HA cluster is the last place you want two nodes on
 # different releases because the channel moved between runs.
-k3s_version: ""
+k3s_version: "v1.37.4+k3s1"
 k3s_channel: "stable"
 
 # Required for an HA control plane — the sqlite backend cannot be shared.
@@ -55,6 +55,12 @@ k3s_metallb_address_pools:
   - name: default
     addresses:
       - 10.10.50.100-10.10.50.110
+  # Addresses for applications that need one of their own. Never handed out
+  # unasked, so the ingress and these applications cannot take each other's.
+  - name: applications
+    addresses:
+      - 10.10.50.111-10.10.50.130
+    auto_assign: false
 
 # --------------------------------------------------------------------------
 # Traefik — HA: a replica per schedulable node, spread across nodes, with a
@@ -110,6 +116,9 @@ k3s_cert_manager_issuers:
 # --------------------------------------------------------------------------
 # Applications
 # --------------------------------------------------------------------------
+
+# Applications with service.type LoadBalancer take their address from here.
+k3s_app_load_balancer_pool: applications
 
 k3s_app_applications:
   # Three replicas spread over the workers, to show the same application model
@@ -171,6 +180,40 @@ k3s_app_applications:
 
     network_policy:
       enabled: true
+
+  # The same image on an address of its own. Point status.example.local at
+  # 10.10.50.111 in DNS; the traffic does not pass Traefik, so an application
+  # like this terminates TLS itself.
+  - name: status
+    namespace: status
+    enabled: true
+    replicas: 2
+
+    image:
+      repository: nginxinc/nginx-unprivileged
+      tag: "1.27-alpine"
+
+    ports:
+      - name: http
+        container_port: 8080
+
+    service:
+      type: LoadBalancer
+      port: 80
+      target_port: http
+      load_balancer_ip: 10.10.50.111
+      hostname: status.example.local
+
+    volumes:
+      - name: cache
+        emptyDir: {}
+      - name: run
+        emptyDir: {}
+    volume_mounts:
+      - name: cache
+        mountPath: /var/cache/nginx
+      - name: run
+        mountPath: /tmp
 
 # Optional observability, as an example of the Helm path rather than the
 # built-in application model. Deliberately commented out: the role installs

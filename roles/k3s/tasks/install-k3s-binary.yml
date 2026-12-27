@@ -9,6 +9,7 @@
     argv: ["{{ k3s_binary }}", --version]
   register: k3s_version_output
   changed_when: false
+  check_mode: false
   failed_when: false
 
 - name: "ALL | Determine whether the installed K3s binary is the requested release"
@@ -26,6 +27,7 @@
   delay: "{{ k3s_download_delay | int }}"
   until: k3s_checksum_response is not failed
   changed_when: false
+  check_mode: false
   when: k3s_installed_release != k3s_release
 
 - name: "ALL | Extract the checksum of the K3s binary for this architecture"
