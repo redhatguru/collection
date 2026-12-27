@@ -37,6 +37,11 @@ k3s_app_ingress_class: "traefik"
 # NetworkPolicies to decide who may reach an application's pods.
 k3s_app_ingress_namespace: "traefik"
 
+# MetalLB pool that applications with service.type LoadBalancer take their own
+# address from, unless they set service.address_pool or service.load_balancer_ip.
+# Empty leaves the choice to MetalLB, which uses the pools with auto_assign on.
+k3s_app_load_balancer_pool: ""
+
 # Pod Security Standard enforced on every namespace this role creates.
 # "restricted" is the strictest level and the one the generated workloads are
 # written to satisfy; drop to "baseline" for an application that genuinely

@@ -64,8 +64,9 @@ k3s_api_extra_tls_san: []
 
 # Exact K3s release to install, e.g. "v1.31.5+k3s1". Left empty, the role
 # resolves k3s_channel against the official channel server at run
-# time. Pin this for production: an empty value means two runs weeks apart can
-# install different versions.
+# time. Only a new cluster is installed from this: a normal run keeps the
+# release a running cluster has, and gives a node added later that same one. Use
+# examples/k3s/upgrade.yml to change it.
 k3s_version: ""
 k3s_channel: "stable"
 k3s_channel_url: "https://update.k3s.io/v1-release/channels"
@@ -111,6 +112,10 @@ k3s_cluster_domain: "cluster.local"
 # CNI. wireguard-native encrypts pod traffic between nodes at the cost of
 # throughput; the firewall rules follow this setting automatically.
 k3s_flannel_backend: "vxlan"
+
+# Interface the pod traffic between nodes goes over. Empty uses the one that
+# holds k3s_node_ip.
+k3s_flannel_iface: ""
 
 # K3s' own NetworkPolicy controller. Leave enabled — it is what makes the
 # NetworkPolicies this role and roles/k3s_app write actually enforce.
@@ -209,7 +214,8 @@ k3s_firewall_manage_state: true
 k3s_firewall_zone: ""
 
 k3s_firewall_ssh_port: 22
-# Empty means any source. Narrow this to your management network.
+# Empty means any source. Narrow this to your management network, including the
+# address Ansible connects from: preflight refuses a list that would lock it out.
 k3s_firewall_ssh_sources: []
 
 # Who may reach the Kubernetes API (6443/tcp). Empty means any source — set
@@ -217,7 +223,8 @@ k3s_firewall_ssh_sources: []
 k3s_firewall_api_sources: []
 
 # Who may reach Traefik's HTTP/HTTPS ports. Empty means any source, which is
-# usually what you want for an ingress.
+# usually what you want for an ingress. Also set as the source ranges of
+# Traefik's Service, because the host firewall does not see that traffic.
 k3s_firewall_ingress_sources: []
 k3s_firewall_ingress_ports:
   - 80
@@ -384,7 +391,9 @@ k3s_traefik_namespace: "traefik"
 k3s_traefik_chart_repo_name: "traefik"
 k3s_traefik_chart_repo_url: "https://traefik.github.io/charts"
 k3s_traefik_chart_ref: "traefik/traefik"
-k3s_traefik_chart_version: ""
+# Pinned, because the values this role writes have to match the layout of the
+# chart, which changes between major versions. Charts before 43 need the older one.
+k3s_traefik_chart_version: "43.4.0"
 
 k3s_traefik_ingress_class: "traefik"
 k3s_traefik_ingress_class_is_default: true

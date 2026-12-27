@@ -1,0 +1,32 @@
+---
+# Managed by redhatguru.general.k3s_app
+#
+# Lets clients of the application's own load-balancer address reach its pods, on
+# the published ports only. Not limited to service.source_ranges here: with
+# externalTrafficPolicy "Cluster" the pod sees a node address instead of the
+# client's. The Service itself enforces the ranges, before that translation.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: "{{ k3s_app_item.name }}-allow-load-balancer"
+  namespace: "{{ k3s_app_item.namespace }}"
+  labels:
+    app.kubernetes.io/managed-by: ansible
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: "{{ k3s_app_item.name }}"
+      app.kubernetes.io/instance: "{{ k3s_app_item.name }}"
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - port: {{ k3s_app_item.service.target_port | default('http') | to_json }}
+          protocol: "{{ k3s_app_item.service.protocol | default('TCP') }}"
+{% for port in k3s_app_item.service.extra_ports | default([]) %}
+        - port: {{ port.target_port | default(port.name) | to_json }}
+          protocol: "{{ port.protocol | default('TCP') }}"
+{% endfor %}

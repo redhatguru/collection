@@ -131,6 +131,7 @@
     argv: [timedatectl, show, --property=NTPSynchronized, --value]
   register: k3s_time_sync_state
   changed_when: false
+  check_mode: false
   retries: 12
   delay: 5
   until: k3s_time_sync_state.stdout | trim == 'yes'

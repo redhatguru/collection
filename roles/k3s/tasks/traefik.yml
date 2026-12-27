@@ -31,7 +31,7 @@
     kubeconfig: "{{ k3s_kubeconfig }}"
     binary_path: "{{ k3s_helm_binary }}"
     wait: true
-    wait_timeout: "{{ k3s_wait_timeout }}s"
+    timeout: "{{ k3s_wait_timeout }}s"
   become: true
 
 - name: "ALL | Wait for the ingress to be given an external address"
@@ -51,6 +51,7 @@
   become: true
   register: k3s_traefik_service_address
   changed_when: false
+  check_mode: false
   failed_when: false
   retries: 30
   delay: 5

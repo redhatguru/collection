@@ -19,6 +19,7 @@
   become: true
   register: k3s_validate_nodes
   changed_when: false
+  check_mode: false
   retries: "{{ (k3s_wait_timeout | int / 10) | round | int }}"
   delay: 10
   until:
@@ -52,6 +53,7 @@
   become: true
   register: k3s_validate_deployment_state
   changed_when: false
+  check_mode: false
   failed_when: false
   retries: "{{ (k3s_wait_timeout | int / 10) | round | int }}"
   delay: 10
@@ -77,6 +79,7 @@
   become: true
   register: k3s_validate_daemonset_state
   changed_when: false
+  check_mode: false
   failed_when: false
   retries: "{{ (k3s_wait_timeout | int / 10) | round | int }}"
   delay: 10
@@ -104,6 +107,7 @@
   become: true
   register: k3s_validate_unhealthy_pods
   changed_when: false
+  check_mode: false
   retries: "{{ (k3s_wait_timeout | int / 20) | round | int }}"
   delay: 20
   until: k3s_validate_unhealthy_pods.stdout | trim | length == 0
@@ -163,6 +167,7 @@
   delay: 5
   until: k3s_validate_ingress_response is not failed
   changed_when: false
+  check_mode: false
   when:
     - k3s_traefik_enabled | bool
     - k3s_ingress_address | default('') | length > 0

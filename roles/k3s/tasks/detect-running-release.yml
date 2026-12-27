@@ -1,0 +1,42 @@
+---
+# A normal run never changes the release of a running cluster; only upgrade.yml
+# does. Everything that decides on a release therefore starts from what the
+# nodes already run.
+
+- name: "ALL | Check whether a K3s systemd unit already exists on this node"
+  ansible.builtin.stat:
+    path: "/etc/systemd/system/{{ k3s_service_name }}.service"
+  register: k3s_unit_file
+
+# No module reports the version of the K3s binary.
+- name: "ALL | Check which K3s release this node already runs"
+  ansible.builtin.command:
+    argv: ["{{ k3s_binary }}", --version]
+  register: k3s_node_release_output
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: k3s_unit_file.stat.exists
+
+# k3s_service_pre_existing is read by the restart handler: on a first install
+# K3s is started with the right configuration already in place, so there is
+# nothing to restart.
+- name: "ALL | Record what this node was running before this run"
+  ansible.builtin.set_fact:
+    k3s_service_pre_existing: "{{ k3s_unit_file.stat.exists }}"
+    k3s_node_release: >-
+      {{ k3s_node_release_output.stdout | default('')
+         | regex_search('v[0-9]+[.][0-9]+[.][0-9]+[+]k3s[0-9]+') | default('', true) }}
+
+# The oldest control-plane release rather than the newest, because a kubelet may
+# not be newer than the API server it talks to. They only differ halfway through
+# an upgrade.
+- name: "ALL | Record which release the existing cluster runs"
+  ansible.builtin.set_fact:
+    k3s_cluster_release: >-
+      {{ k3s_control_plane_hosts
+         | map('extract', hostvars)
+         | map(attribute='k3s_node_release', default='')
+         | reject('equalto', '')
+         | community.general.version_sort
+         | first | default('', true) }}

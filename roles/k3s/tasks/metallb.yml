@@ -39,7 +39,7 @@
     kubeconfig: "{{ k3s_kubeconfig }}"
     binary_path: "{{ k3s_helm_binary }}"
     wait: true
-    wait_timeout: "{{ k3s_wait_timeout }}s"
+    timeout: "{{ k3s_wait_timeout }}s"
   become: true
 
 # Written after the chart is installed so the custom resource definitions the
@@ -70,7 +70,8 @@
   become: true
   register: k3s_metallb_pool_state
   changed_when: false
-  failed_when: false
+  check_mode: false
+  failed_when: not ansible_check_mode and k3s_metallb_pool_state.stdout | default('') | length == 0
   retries: 30
   delay: 5
   until: k3s_metallb_pool_state.stdout | default('') | length > 0

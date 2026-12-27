@@ -4,7 +4,7 @@
 # as a replacement for the inline host_vars/group_vars, not an addition — see
 # molecule.provisioner.ansible.Ansible.manage_inventory. Setting both silently
 # drops the inline half.
-k3s_test_subnet_prefix: "10.10.21"
+k3s_test_subnet_prefix: "192.168.57"
 
 # cert-manager is covered by the two single-node scenarios; the HA scenario
 # leaves it out to keep four VMs within reach.

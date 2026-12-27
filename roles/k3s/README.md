@@ -204,13 +204,14 @@ the prefix.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `k3s_version` | `""` | Exact release, e.g. `v1.31.5+k3s1`. Empty resolves `k3s_channel` at run time |
+| `k3s_version` | `""` | Exact release, e.g. `v1.31.5+k3s1`. Empty resolves `k3s_channel` when the cluster is first built. Never changes a running cluster: see [§19](#19-upgrade) |
 | `k3s_channel` | `stable` | Release channel used when no version is pinned |
 | `k3s_token` | `""` | Shared cluster secret — supply from Ansible Vault |
 | `k3s_cluster_init` | `true` | Embedded etcd rather than sqlite |
 | `k3s_cluster_cidr` | `10.42.0.0/16` | Pod network |
 | `k3s_service_cidr` | `10.43.0.0/16` | Service network |
 | `k3s_flannel_backend` | `vxlan` | `vxlan`, `host-gw`, `wireguard-native` or `none` |
+| `k3s_flannel_iface` | `""` | Interface for pod traffic between nodes; empty uses the one that holds `k3s_node_ip` |
 | `k3s_write_kubeconfig_mode` | `"0600"` | Root-only kubeconfig on the node |
 | `k3s_extra_config` | `{}` | Merged verbatim into `config.yaml` for options this role does not model |
 
@@ -429,8 +430,10 @@ Set `k3s_traefik_loadbalancer_ip` explicitly so the address does not move
 when the pool is re-ordered.
 
 **Model A — an address per application.** Give an application its own
-LoadBalancer Service from a non-auto-assigned pool. Supported, but it spends an
-address per application for routing Traefik already does for free.
+LoadBalancer Service from a non-auto-assigned pool. Meant for protocols other
+than HTTP and for clients that need a fixed IP; for a website it spends an
+address on routing Traefik already does for free. The `k3s_app` role does this
+with `service.type: LoadBalancer` and prints the DNS records to create.
 
 `kubectl get ingress -A` shows the address each hostname needs, because the role
 enables Traefik's `publishedService`.
@@ -567,6 +570,25 @@ Empty source lists mean "any source". The SSH rule is always written *before*
 the firewall is enabled, so enabling it cannot drop the session the play is
 running over.
 
+Traffic to a load-balancer address is forwarded to a pod and does not pass the
+host firewall's port rules. The role therefore also sets
+`k3s_firewall_ingress_sources`, plus the cluster's own nodes and pods, as the
+source ranges of Traefik's Service. For an application with its own address,
+use `service.source_ranges` in `k3s_app`.
+
+The role adds rules for the networks in these lists, but does not remove the
+rule of a network you take *out* of a list. Delete that one by hand on every
+node:
+
+```bash
+# RHEL
+firewall-cmd --permanent --remove-rich-rule='rule family=ipv4 source address=10.10.0.0/16 port port=6443 protocol=tcp accept'
+firewall-cmd --reload
+
+# Debian
+ufw delete allow proto tcp from 10.10.0.0/16 to any port 6443
+```
+
 On RHEL, `nm-cloud-setup` is masked and NetworkManager is told to leave `cni0`
 and `flannel.1` alone — both documented K3s requirements, and both things that
 tear down the routes the CNI installed if left as they are.
@@ -666,12 +688,14 @@ you believe you have backups.
 19. Upgrade
 -----------
 
-Upgrades never happen as a side effect. They need the release, the flag, and
+Upgrades never happen as a side effect. A normal run leaves the release of a
+running cluster alone, also when `k3s_version` or the channel has moved on, and
+a node added later gets the release the cluster runs. Upgrades need the release, the flag, and
 the dedicated playbook:
 
 ```bash
-ansible-playbook -i inventories/prod/hosts.yml playbooks/upgrade.yml \
-  -e k3s_version=v1.32.1+k3s1 \
+ansible-playbook -i <inventory> examples/k3s/upgrade.yml \
+  -e k3s_version=v1.37.4+k3s1 \
   -e k3s_upgrade_enabled=true
 ```
 
@@ -686,7 +710,7 @@ What that does, per node and one node at a time:
 6. **Waits for the whole cluster to be `Ready` before the next node is
    touched** — this health gate is what makes it a rolling upgrade
 
-`playbooks/upgrade.yml` runs the control plane and the workers as two plays with
+`examples/k3s/upgrade.yml` runs the control plane and the workers as two plays with
 `serial: 1`, so the control plane is always finished first. The role asserts
 that the batch really is one host: upgrading several control-plane nodes at once
 loses the etcd quorum, and that is not something to leave to whether someone
@@ -794,15 +818,17 @@ rejected by Pod Security Admission.
 
 ```bash
 pip install molecule "molecule-plugins[vagrant]" python-vagrant
-ansible-galaxy collection install -r requirements.yml
-
-export ANSIBLE_LIBRARY="$(python3 -c 'import molecule_plugins, os; print(os.path.join(os.path.dirname(molecule_plugins.__file__), "vagrant", "modules"))')"
+ansible-galaxy collection install -r requirements.yml community.vagrant
 
 cd roles/k3s
 molecule test                    # the default scenario: Ubuntu, single node
 molecule test -s rockylinux
 molecule test -s cluster-ha      # needs ~11 GB free memory on the host
 ```
+
+The scenarios run in VirtualBox through Vagrant, which both have to be
+installed. The VMs use addresses in `192.168.56.0/21`, the only range VirtualBox
+allows for a private network without changing `/etc/vbox/networks.conf`.
 
 License
 -------

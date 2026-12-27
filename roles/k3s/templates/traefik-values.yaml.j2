@@ -53,7 +53,6 @@ tolerations:
 
 service:
   enabled: true
-  type: LoadBalancer
   annotations:
 {% if k3s_traefik_loadbalancer_ip | length > 0 %}
     metallb.universe.tf/loadBalancerIPs: "{{ k3s_traefik_loadbalancer_ip }}"
@@ -62,11 +61,17 @@ service:
     metallb.universe.tf/address-pool: "{{ k3s_traefik_address_pool }}"
 {% endif %}
   spec:
+    type: LoadBalancer
     # "Cluster" hides the client address behind SNAT but always reaches a
     # Traefik pod. "Local" preserves the client address and only works while a
     # pod runs on the node MetalLB currently announces from — see
     # docs/architecture.md before switching.
     externalTrafficPolicy: "{{ k3s_traefik_external_traffic_policy }}"
+{% if k3s_traefik_source_ranges | length > 0 %}
+    # Traffic to a load-balancer address is forwarded to a pod, so the host
+    # firewall's rules for 80 and 443 never see it. kube-proxy applies these.
+    loadBalancerSourceRanges: {{ k3s_traefik_source_ranges | to_json }}
+{% endif %}
 
 ingressClass:
   enabled: true
@@ -81,11 +86,12 @@ ports:
       default: true
     protocol: TCP
 {% if k3s_traefik_http_redirect_enabled | bool %}
-    redirections:
-      entryPoint:
-        to: websecure
-        scheme: https
-        permanent: true
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+          permanent: true
 {% endif %}
   websecure:
     port: 8443
@@ -93,8 +99,9 @@ ports:
     expose:
       default: true
     protocol: TCP
-    tls:
-      enabled: true
+    http:
+      tls:
+        enabled: true
   traefik:
     # The internal entry point stays cluster-local; it is never published
     # through the LoadBalancer service.
@@ -133,15 +140,16 @@ providers:
     publishedService:
       enabled: true
 
-# Empty on purpose: the chart's defaults here phone home for version checks
-# and anonymous usage statistics.
-globalArguments: []
+# Off on purpose: both phone home.
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
 
-logs:
-  general:
-    level: "{{ k3s_traefik_log_level }}"
-  access:
-    enabled: {{ k3s_traefik_access_log_enabled | bool | lower }}
+log:
+  level: "{{ k3s_traefik_log_level }}"
+
+accessLog:
+  enabled: {{ k3s_traefik_access_log_enabled | bool | lower }}
 
 podSecurityContext:
   runAsNonRoot: true

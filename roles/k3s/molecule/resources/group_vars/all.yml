@@ -20,6 +20,11 @@ k3s_preflight_min_disk_free_mb: 4096
 # these scenarios exist to prove.
 k3s_firewall_enabled: true
 k3s_hardening_enabled: true
+# Restricted, so verify.yml can prove the open rule is really gone.
+k3s_firewall_api_sources:
+  - "{{ k3s_test_subnet_prefix }}.0/24"
+k3s_firewall_ingress_sources:
+  - "{{ k3s_test_subnet_prefix }}.0/24"
 
 # Generous, because pulling the add-on images from quay.io on the test host has
 # been observed to take minutes per image. The role's own default is 600.

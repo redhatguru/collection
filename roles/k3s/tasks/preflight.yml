@@ -183,7 +183,11 @@
   loop: "{{ k3s_cluster_hosts | difference([inventory_hostname]) }}"
   loop_control:
     label: "{{ item }} ({{ hostvars[item]['k3s_node_ip'] }})"
-  when: k3s_preflight_check_node_connectivity | bool
+  when:
+    - k3s_preflight_check_node_connectivity | bool
+    # The nodes are not necessarily among the management networks, and then the
+    # firewall of a node this role already configured refuses this on purpose.
+    - not (k3s_firewall_enabled | bool and k3s_firewall_ssh_sources | length > 0)
 
 - name: "ALL | Ensure the requested K3s and Helm versions are well formed"
   ansible.builtin.assert:
@@ -352,6 +356,37 @@
          if k3s_firewall_backend | length > 0
          else k3s_firewall_backend_default }}
   when: k3s_firewall_enabled | bool
+
+# No module tests an address against a network without an extra Python library
+# on the controller. SSH_CLIENT is what the firewall sees, a bastion included.
+- name: "ALL | Check whether this SSH connection comes from a permitted management network"
+  ansible.builtin.command:
+    argv: "{{ [ansible_facts['python']['executable'], '-c', k3s_preflight_source_check, k3s_preflight_ssh_client] + k3s_firewall_ssh_sources }}"
+  register: k3s_preflight_ssh_source
+  changed_when: false
+  failed_when: k3s_preflight_ssh_source.rc not in [0, 3]
+  check_mode: false
+  vars:
+    k3s_preflight_source_check: >-
+      import ipaddress, sys;
+      address = ipaddress.ip_address(sys.argv[1]);
+      sys.exit(0 if any(address in ipaddress.ip_network(n, strict=False) for n in sys.argv[2:]) else 3)
+  when:
+    - k3s_firewall_enabled | bool
+    - k3s_firewall_ssh_sources | length > 0
+    - k3s_preflight_ssh_client | length > 0
+
+- name: "ALL | Ensure restricting SSH does not lock out the host Ansible runs from"
+  ansible.builtin.assert:
+    that:
+      - k3s_preflight_ssh_source.rc == 0
+    fail_msg: >-
+      Ansible reaches {{ inventory_hostname }} from
+      {{ k3s_preflight_ssh_client }}, which is not in k3s_firewall_ssh_sources
+      ({{ k3s_firewall_ssh_sources | join(', ') }}). The firewall would refuse
+      the next connection. Add that address or its network.
+    quiet: true
+  when: k3s_preflight_ssh_source is not skipped
 
 - name: "ALL | Ensure every ingress validation entry names a host"
   ansible.builtin.assert:

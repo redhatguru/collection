@@ -14,3 +14,31 @@ k3s_app_wait_conditions:
   Deployment:
     type: Available
     status: "True"
+
+# True for the application in k3s_app_item when it gets an address of its own.
+k3s_app_has_load_balancer: >-
+  {{ (k3s_app_item.service.type | default('ClusterIP')) == 'LoadBalancer'
+     and (k3s_app_item.service.enabled | default(true) | bool) }}
+
+k3s_app_load_balancer_pool_name: "{{ k3s_app_item.service.address_pool | default(k3s_app_load_balancer_pool) }}"
+
+# MetalLB takes the address and the pool of a Service from annotations. A fixed
+# address already determines the pool. The application's own annotations win.
+k3s_app_service_annotations: >-
+  {{ ({} if not (k3s_app_has_load_balancer | bool)
+      else {'metallb.universe.tf/loadBalancerIPs': k3s_app_item.service.load_balancer_ip}
+      if k3s_app_item.service.load_balancer_ip is defined
+      else {'metallb.universe.tf/address-pool': k3s_app_load_balancer_pool_name}
+      if k3s_app_load_balancer_pool_name | length > 0
+      else {})
+     | combine(k3s_app_item.service.annotations | default({})) }}
+
+# Every enabled application with an address of its own.
+k3s_app_load_balanced_applications: >-
+  {{ k3s_app_enabled_applications | selectattr('service', 'defined')
+     | selectattr('service.type', 'defined')
+     | selectattr('service.type', 'equalto', 'LoadBalancer') | list }}
+
+k3s_app_ingress_applications: >-
+  {{ k3s_app_enabled_applications | selectattr('ingress', 'defined')
+     | selectattr('ingress.enabled', 'defined') | selectattr('ingress.enabled') | list }}

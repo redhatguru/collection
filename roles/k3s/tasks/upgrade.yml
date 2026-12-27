@@ -3,7 +3,7 @@
 # k3s_upgrade_enabled is true as well.
 #
 # One node at a time is enforced below rather than assumed: upgrading several
-# control-plane nodes at once loses the etcd quorum. playbooks/upgrade.yml runs
+# control-plane nodes at once loses the etcd quorum. examples/k3s/upgrade.yml runs
 # the control plane and the workers as two plays with serial: 1, which is what
 # produces the order: one control-plane node, health gate, next control-plane
 # node, then the workers.
@@ -18,7 +18,7 @@
       This upgrade would touch {{ ansible_play_batch | length }} nodes at once
       ({{ ansible_play_batch | join(', ') }}), which loses the etcd quorum on
       an HA control plane and takes the ingress down everywhere else. Run the
-      play with serial: 1 — playbooks/upgrade.yml does that already.
+      play with serial: 1 — examples/k3s/upgrade.yml does that already.
     quiet: true
 
 - name: "ALL | Ensure the upgrade was asked for deliberately"
@@ -39,6 +39,7 @@
     argv: ["{{ k3s_binary }}", --version]
   register: k3s_upgrade_current_output
   changed_when: false
+  check_mode: false
   failed_when: false
 
 - name: "ALL | Determine whether this node still has to be upgraded"
@@ -133,6 +134,7 @@
   delegate_to: "{{ k3s_init_host }}"
   register: k3s_upgrade_cluster_state
   changed_when: false
+  check_mode: false
   failed_when: false
   retries: "{{ (k3s_wait_timeout | int / 10) | round | int }}"
   delay: 10

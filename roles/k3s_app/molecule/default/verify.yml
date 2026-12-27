@@ -1,7 +1,7 @@
 ---
 - name: Verify the deployed applications
   hosts: all
-  gather_facts: false
+  gather_facts: true
   environment:
     KUBECONFIG: /etc/rancher/k3s/k3s.yaml
 
@@ -34,6 +34,7 @@
         - {kind: networkpolicy, name: web-allow-dns, namespace: app-web}
         - {kind: networkpolicy, name: web-allow-ingress, namespace: app-web}
         - {kind: networkpolicy, name: web-allow-from-web, namespace: app-web}
+        - {kind: networkpolicy, name: direct-allow-load-balancer, namespace: app-direct}
         - {kind: statefulset, name: store, namespace: app-store}
         - {kind: pvc, name: data-store-0, namespace: app-store}
       loop_control:
@@ -119,6 +120,16 @@
         that:
           - "'molecule web' in k3s_app_test_response.content"
         fail_msg: "The ingress served something other than the ConfigMap content"
+
+    - name: Fetch the application with its own address without going through the ingress
+      ansible.builtin.uri:
+        url: "http://{{ k3s_test_subnet_prefix }}.112/"
+        status_code: [200]
+      register: k3s_app_test_direct
+      changed_when: false
+      retries: 12
+      delay: 5
+      until: k3s_app_test_direct.status | default(0) == 200
 
     - name: Remove one application again with state=absent
       ansible.builtin.include_role:

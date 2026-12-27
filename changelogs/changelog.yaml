@@ -40,3 +40,37 @@ releases:
         - fleetserver - New role. Elastic Agent as a Fleet Server, with Fleet set up in Kibana through its API.
         - elastic_agent - New role. Elastic Agent enrolled into Fleet through the Fleet Server.
         - Add playbooks/elastic-stack.yml, playbooks/elastic-upgrade.yml, a playbook per component, and inventories/lab-elastic.
+  2.3.0:
+    release_date: '2026-12-27'
+    changes:
+      release_summary: >-
+        The k3s role no longer upgrades a running cluster during a normal run,
+        closes the ports it restricts, and supports check mode. The k3s_app role
+        gives an application its own load-balancer address and DNS name.
+      major_changes:
+        - >-
+          k3s - A normal run keeps the K3s release of a running cluster, also when k3s_version or the channel has
+          changed. Use examples/k3s/upgrade.yml to upgrade.
+      minor_changes:
+        - k3s - Check mode works on a node that runs K3s, and stops after the preflight checks on one that does not.
+        - k3s - Preflight refuses k3s_firewall_ssh_sources that do not include the address Ansible connects from.
+        - >-
+          k3s_app - Add load_balancer_ip, address_pool, hostname, source_ranges and external_traffic_policy to an
+          application's service, and k3s_app_load_balancer_pool.
+        - k3s_app - Print the DNS records the applications need.
+        - k3s - Pin the Traefik chart to 43.4.0 and use its values layout. An own k3s_traefik_chart_version has to use the same layout.
+      security_fixes:
+        - >-
+          k3s - Setting k3s_firewall_ssh_sources, k3s_firewall_api_sources or k3s_firewall_ingress_sources now removes
+          the rule that left the port open to every source, and on RHEL the predefined ssh service.
+        - k3s - k3s_firewall_ingress_sources now also limits who reaches Traefik on its load-balancer address.
+      bugfixes:
+        - k3s - A node added to a cluster gets the release the cluster runs instead of the newest one.
+        - k3s_app - The generated NetworkPolicies admit clients of a service of type LoadBalancer.
+        - k3s_app - A numeric service target_port is no longer rendered as a string.
+        - k3s, k3s_app - Install Helm charts with the timeout option, because kubernetes.core 7 has removed wait_timeout.
+        - >-
+          k3s - Pod traffic between nodes uses the interface that holds k3s_node_ip. On nodes with several interfaces
+          flannel took the one of the default route, and pods could not reach other nodes. Set k3s_flannel_iface for another.
+        - k3s - The run stops when MetalLB does not accept the address pools, instead of continuing without them.
+        - k3s - On Debian and Ubuntu, ufw no longer resets net.ipv4.conf.all.log_martians when it is enabled, reloaded or started at boot.

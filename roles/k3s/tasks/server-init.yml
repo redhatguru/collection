@@ -19,6 +19,7 @@
   become: true
   register: k3s_api_readyz
   changed_when: false
+  check_mode: false
   retries: "{{ (k3s_wait_timeout | int / 10) | round | int }}"
   delay: 10
   until: k3s_api_readyz.stdout | default('') == 'ok'

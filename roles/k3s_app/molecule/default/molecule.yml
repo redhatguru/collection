@@ -2,7 +2,8 @@
 # Builds a minimal single-node cluster with the infrastructure role, then
 # exercises this role on it: a Deployment with a ConfigMap, a Secret and an
 # Ingress, a StatefulSet with a volume claim template, a custom NetworkPolicy,
-# and finally removing one application again with state=absent.
+# an application on its own load-balancer
+# address, and finally removing one application again with state=absent.
 dependency:
   name: galaxy
 driver:
@@ -19,7 +20,7 @@ platforms:
       - k8s_control_plane
     interfaces:
       - network_name: private_network
-        ip: 10.10.24.11
+        ip: 192.168.60.11
     instance_raw_config_args:
       - "vm.boot_timeout = 600"
     config_options:
@@ -37,7 +38,7 @@ provisioner:
     # converge.yml, where they do.
     host_vars:
       k8s-app-single:
-        k3s_test_subnet_prefix: "10.10.24"
+        k3s_test_subnet_prefix: "192.168.60"
         k3s_token: "molecule-test-token-not-a-real-secret-0123456789"
         k3s_preflight_min_cpu: 2
         k3s_preflight_min_memory_mb: 1024
@@ -48,8 +49,12 @@ provisioner:
         k3s_metallb_address_pools:
           - name: default
             addresses:
-              - "10.10.24.100-10.10.24.110"
-        k3s_traefik_loadbalancer_ip: "10.10.24.100"
+              - "192.168.60.100-192.168.60.110"
+          - name: applications
+            addresses:
+              - "192.168.60.111-192.168.60.115"
+            auto_assign: false
+        k3s_traefik_loadbalancer_ip: "192.168.60.100"
         # This scenario checks the applications itself, in verify.yml.
         k3s_validate_ingress_hosts: []
 verifier:

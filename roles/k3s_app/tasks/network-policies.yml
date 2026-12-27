@@ -26,6 +26,15 @@
   become: true
   when: k3s_app_item.network_policy.allow_from_ingress | default(true) | bool
 
+# Removed again when the application gives up its own address.
+- name: "ALL | Ensure clients can reach the application only on an address it really has"
+  kubernetes.core.k8s:
+    definition: "{{ lookup('ansible.builtin.template', 'networkpolicy-allow-load-balancer.yaml.j2') }}"
+    state: "{{ k3s_app_state if k3s_app_has_load_balancer | bool else 'absent' }}"
+    kubeconfig: "{{ k3s_app_kubeconfig }}"
+  become: true
+  when: k3s_app_item.service is defined
+
 - name: "ALL | Ensure the application can reach the Kubernetes API when it needs to"
   kubernetes.core.k8s:
     definition: "{{ lookup('ansible.builtin.template', 'networkpolicy-allow-apiserver.yaml.j2') }}"
