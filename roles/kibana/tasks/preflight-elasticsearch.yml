@@ -81,6 +81,8 @@
 
 # Kibana refuses to start against an older Elasticsearch, and Elastic
 # supports it only on the same major and minor release.
+# A dry run of the whole stack's upgrade leaves the components before this one
+# on their old release. Its compatibility check has compared the targets.
 - name: "ALL | Ensure Kibana's release is compatible with the cluster's"
   ansible.builtin.assert:
     that:
@@ -92,6 +94,9 @@
       same major and minor release as Elasticsearch, and not newer. Upgrade
       Elasticsearch first.
     quiet: true
+  when: >-
+    not (ansible_check_mode and kibana_upgrading | default(false) | bool
+         and hostvars['localhost']['elasticsearch_upgrade_compatibility_passed'] | default(false) | bool)
   vars:
     kibana_preflight_es: "{{ kibana_preflight_elasticsearch if kibana_elasticsearch_ca_source != 'system' else kibana_preflight_elasticsearch_system }}"
     kibana_elasticsearch_running_version: "{{ kibana_preflight_es.json.version.number }}"

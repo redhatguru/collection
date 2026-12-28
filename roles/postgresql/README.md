@@ -173,8 +173,12 @@ postgresql_databases:
   `btree_gist`, `pg_stat_statements`, ...) are always there. Anything else also
   needs its package in `postgresql_extra_packages`, for example
   `postgresql-17-pgvector` on Ubuntu or `pgvector_17` on Rocky Linux, and that
-  list belongs to the install playbook. An extension that has to be preloaded
-  also needs `shared_preload_libraries` in `postgresql_settings`.
+  list belongs to the install playbook. The repository builds an extension against
+  one minor release, usually the newest. If that is not the release your server is
+  held at, the run stops instead of moving the server: raise
+  `postgresql_package_version`, or name an older build of the extension. An
+  extension that has to be preloaded also needs `shared_preload_libraries` in
+  `postgresql_settings`.
 - **Nothing is removed.** A database or user taken out of the list stays on the
   server.
 
@@ -273,10 +277,6 @@ data in it, and then:
 ```shell
 pip install molecule "molecule-plugins[vagrant]" python-vagrant
 ansible-galaxy collection install -r requirements.yml
-
-# Works around molecule-plugins not registering its custom vagrant module
-# with newer molecule releases.
-export ANSIBLE_LIBRARY="$(python3 -c 'import molecule_plugins, os; print(os.path.join(os.path.dirname(molecule_plugins.__file__), "vagrant", "modules"))')"
 
 molecule test
 molecule test -s major-upgrade

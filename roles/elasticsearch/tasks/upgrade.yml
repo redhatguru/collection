@@ -100,18 +100,22 @@
 # Before the node goes down
 # --------------------------------------------------------------------------
 
+# A cluster in use starts a shard now and then, for a new index for example.
+# Elasticsearch waits here until it has, or answers 408 with the state as it is.
 - name: "ALL | Read the state of the cluster before touching this node"
   ansible.builtin.uri:
     url: "{{ elasticsearch_api_url }}/{{ item }}"
     url_username: elastic
     url_password: "{{ elasticsearch_elastic_password }}"
     force_basic_auth: true
+    status_code: [200, 408]
+    timeout: 330
     ca_path: "{{ elasticsearch_ca_certificate }}"
   become: true
   register: elasticsearch_upgrade_state
   no_log: "{{ elasticsearch_no_log | bool }}"
   loop:
-    - _cluster/health
+    - _cluster/health?wait_for_no_initializing_shards=true&wait_for_no_relocating_shards=true&timeout=300s
     - _nodes?filter_path=nodes.*.name,nodes.*.roles,nodes.*.version
     - _nodes/_local/stats/fs?filter_path=nodes.*.fs.total
 

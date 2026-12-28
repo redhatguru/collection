@@ -249,12 +249,12 @@ Testing
 | Scenario | What | Platforms |
 | --- | --- | --- |
 | `unit` | Inventory derivation, the input switches and their ports, the ready-made output, the rendered `pipelines.yml`, and 12 configurations the role has to refuse. Runs in CI. | the control node |
-| `default` | Containers with systemd: one Elasticsearch built by its role and two Logstashes — install 9.5.6 with the Elastic Agent input (its TLS handshake checked against the issued certificate) and a pipeline that writes events, idempotence, syslog switched on and the agent input off, a broken pipeline that has to be refused without touching the running Logstash, the compatibility check and the upgrade in order, then the inputs, pipelines and written documents checked. | Rocky Linux 9, Ubuntu 26.04 |
+| `default` | VMs: one Elasticsearch built by its role and two Logstashes — install 9.5.6 with the Elastic Agent input (its TLS handshake checked against the issued certificate) and a pipeline that writes events, idempotence, syslog switched on and the agent input off, a broken pipeline that has to be refused without touching the running Logstash, the compatibility check and the upgrade in order, then the inputs, pipelines and written documents checked. | Rocky Linux 9, Ubuntu 26.04 |
 
 ```bash
 cd roles/logstash
 molecule test -s unit
-molecule test           # containers, ~20 minutes; needs Docker
+molecule test           # ~40 minutes, ~7 GB; needs Vagrant and VirtualBox
 ```
 
 Troubleshooting

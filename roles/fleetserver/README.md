@@ -172,12 +172,12 @@ Testing
 | Scenario | What | Platforms |
 | --- | --- | --- |
 | `unit` | What the role derives from an inventory (every Fleet Server's URL, a load balancer instead) and 7 configurations it has to refuse. No VM: runs in CI. | the control node |
-| `default` | Containers with systemd: Elasticsearch and Kibana built by their roles, and two Fleet Servers — install 9.5.6, idempotence (no second enrollment, no change in Fleet), the compatibility check and the upgrade in Elastic's order, then a restart and checks from each host and from Fleet. | Rocky Linux 9, Ubuntu 26.04 |
+| `default` | VMs: Elasticsearch and Kibana built by their roles, and two Fleet Servers — install 9.5.6, idempotence (no second enrollment, no change in Fleet), the compatibility check and the upgrade in Elastic's order, then a reboot and checks from each host and from Fleet. | Rocky Linux 9, Ubuntu 26.04 |
 
 ```bash
 cd roles/fleetserver
 molecule test -s unit
-molecule test           # containers, ~25 minutes; needs Docker
+molecule test           # ~60 minutes, ~9 GB; needs Vagrant and VirtualBox
 ```
 
 Troubleshooting

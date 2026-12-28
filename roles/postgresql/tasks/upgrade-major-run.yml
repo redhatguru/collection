@@ -246,7 +246,7 @@
   community.postgresql.postgresql_user:
     name: postgres
     password: "{{ postgresql_root_password }}"
-    port: "{{ postgresql_port | int }}"
+    login_port: "{{ postgresql_port | int }}"
   become: true
   become_user: postgres
   no_log: "{{ postgresql_no_log | bool }}"

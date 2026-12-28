@@ -39,7 +39,7 @@
 
     - name: "ALL | Read the agents Fleet knows"
       ansible.builtin.uri:
-        url: "https://10.10.46.21:5601/api/fleet/agents?perPage=100"
+        url: "https://192.168.63.21:5601/api/fleet/agents?perPage=100"
         headers:
           kbn-xsrf: "true"
         url_username: elastic

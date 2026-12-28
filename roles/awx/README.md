@@ -2,7 +2,7 @@ awx
 =========
 
 Deploys [AWX](https://github.com/ansible/awx) on an existing Kubernetes
-cluster (see the `kubernetes` role) via the
+cluster (see the `k3s` role) via the
 [AWX Operator](https://github.com/ansible/awx-operator), using an external
 PostgreSQL database (see the `postgresql` role) rather than the operator's
 bundled one.
@@ -24,10 +24,9 @@ non-fatal, so a DNS record that isn't live yet doesn't fail the run.
 Requirements
 ------------
 
-- A working Kubernetes cluster with `kubectl` and `/etc/kubernetes/admin.conf`
-  already present on the host this role runs on — i.e. run this role on a
-  host that already has the `kubernetes` role applied (`single` or a
-  `masters` node).
+- A working Kubernetes cluster, with `kubectl` and the cluster's credentials
+  (`awx_kubeconfig`) on the host this role runs on. With the `k3s` role, that is
+  a control-plane node.
 - An external, already-reachable PostgreSQL server with a database and user
   for AWX — i.e. the `postgresql` role, applied to a different host.
 - Outbound internet access from the Kubernetes host (the AWX Operator's
@@ -53,6 +52,9 @@ ansible-galaxy collection install -r requirements.yml
 Role Variables
 --------------
 
+- `awx_kubeconfig` (default `"/etc/kubernetes/admin.conf"`) — credentials for
+  the cluster, on the host this role runs on. Set it to
+  `"/etc/rancher/k3s/k3s.yaml"` on a cluster of the `k3s` role.
 - `awx_namespace` (default `"awx"`) — Kubernetes namespace the AWX Operator
   and the AWX instance are both deployed into.
 - `awx_operator_version` (default `"2.19.1"`) — AWX Operator release to
@@ -71,25 +73,21 @@ Role Variables
 - `awx_nodeport_port` (default `30080`) — only used when `awx_service_type`
   is `NodePort`.
 - `awx_ingress_enabled` (default `false`) — expose AWX through an Ingress
-  instead of (or on top of) `awx_service_type`, via the ingress-nginx
-  controller installed by the `kubernetes` role
-  (`kubernetes_ingress_enabled`).
+  instead of (or on top of) `awx_service_type`, via the
+  cluster's ingress controller.
 - `awx_ingress_host` (no default, must be set when `awx_ingress_enabled` is
   true) — the DNS hostname AWX is reachable on. Point an A/CNAME record at
-  the Kubernetes host(s) (or `kubernetes_ingress_http_node_port` /
-  `kubernetes_ingress_https_node_port` behind a load balancer).
-- `awx_ingress_class_name` (default `"nginx"`) — matches the `IngressClass`
-  the `kubernetes` role's ingress-nginx controller registers.
+  the address of the ingress controller, such as the `k3s` role's
+  `k3s_traefik_loadbalancer_ip`.
+- `awx_ingress_class_name` (default `"nginx"`) — the `IngressClass` the
+  cluster's ingress controller registers. Set it to `"traefik"` on a cluster of
+  the `k3s` role.
 - `awx_ingress_tls_secret` (default `""`) — name of a TLS secret already
   present in `awx_namespace` to terminate HTTPS with. Left empty, the
   Ingress is HTTP-only.
-- `awx_ingress_address` (default `""`, optional) — purely informational:
-  which VIP (e.g. one from the `kubernetes` role's `kubernetes_vips`/
-  `kubernetes_vip_pool_*`) you intend `awx_ingress_host`'s DNS record to
-  point at. Not required for AWX to actually work — the ingress-nginx
-  controller answers on every VIP a master holds regardless of which one
-  DNS uses — but setting it makes the report print the exact DNS record
-  needed instead of you having to work it out yourself.
+- `awx_ingress_address` (default `""`, optional) — purely informational: the
+  address `awx_ingress_host`'s DNS record should point at. Setting it makes the
+  report print the exact DNS record needed.
 - `awx_admin_user` (default `"admin"`) — AWX superuser account created on
   first boot.
 - `awx_admin_password` (default `"ChangeMe123!"`) — password for
@@ -143,17 +141,21 @@ Example Playbook
         name: postgresql
 
 - name: Deploy a single-node Kubernetes cluster
-  hosts: k8s_server
-  become: true
+  hosts: k8s_control_plane
+  vars:
+    k3s_metallb_address_pools:
+      - name: default
+        addresses: ["10.0.0.100-10.0.0.110"]
   tasks:
-    - name: Kubernetes
+    - name: K3s
       ansible.builtin.include_role:
-        name: kubernetes
+        name: k3s
 
 - name: Deploy AWX
-  hosts: k8s_server
+  hosts: k8s_control_plane[0]
   become: true
   vars:
+    awx_kubeconfig: /etc/rancher/k3s/k3s.yaml
     awx_postgres_host: "{{ groups['postgres_server'][0] }}"
     awx_postgres_user: awx
     awx_postgres_password: "S3cretPassword"
@@ -170,8 +172,7 @@ Upgrading AWX
 Because the AWX Operator model is declarative, an upgrade is mostly just
 re-applying the operator's kustomize manifests and the `AWX` custom
 resource with new version variables — there's no separate imperative
-"upgrade" command to run, unlike the `kubernetes` role's kubeadm-based
-upgrade. This role still makes it explicit and opt-in: the upgrade tasks
+"upgrade" command to run. This role still makes it explicit and opt-in: the upgrade tasks
 are tagged `[upgrade, never]`, so they never run as part of a normal play,
 only when requested with `--tags upgrade`. They re-apply the operator and
 the AWX instance, then wait for `kubectl rollout status` on both the
@@ -187,9 +188,10 @@ Two independent things can be upgraded:
 ```yaml
 ---
 - name: Upgrade AWX
-  hosts: k8s_server
+  hosts: k8s_control_plane[0]
   become: true
   vars:
+    awx_kubeconfig: /etc/rancher/k3s/k3s.yaml
     awx_postgres_host: "{{ groups['postgres_server'][0] }}"
     awx_operator_version: "2.19.1"
     awx_image_version: "24.6.1"
@@ -206,7 +208,7 @@ Testing
 
 This role has two Molecule scenarios, each bringing up two VirtualBox VMs
 (via Vagrant) closely mirroring a real deployment:
-1. A single-node Kubernetes cluster (`kubernetes` role, `single` group).
+1. A single-node Kubernetes cluster (`k3s` role).
 2. A PostgreSQL server for AWX (`postgresql` role).
 3. AWX itself, deployed from the Kubernetes node against that PostgreSQL
    server.
@@ -219,10 +221,6 @@ supported `ansible_facts['os_family']` branches (Debian/RedHat) — e.g.
 ```shell
 pip install molecule "molecule-plugins[vagrant]" python-vagrant
 ansible-galaxy collection install -r requirements.yml
-
-# Works around molecule-plugins not registering its custom vagrant module
-# with newer molecule releases.
-export ANSIBLE_LIBRARY="$(python3 -c 'import molecule_plugins, os; print(os.path.join(os.path.dirname(molecule_plugins.__file__), "vagrant", "modules"))')"
 
 molecule test               # Ubuntu (default scenario)
 molecule test -s rockylinux # Rocky Linux

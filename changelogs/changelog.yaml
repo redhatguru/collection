@@ -74,3 +74,37 @@ releases:
           flannel took the one of the default route, and pods could not reach other nodes. Set k3s_flannel_iface for another.
         - k3s - The run stops when MetalLB does not accept the address pools, instead of continuing without them.
         - k3s - On Debian and Ubuntu, ufw no longer resets net.ipv4.conf.all.log_martians when it is enabled, reloaded or started at boot.
+  2.4.0:
+    release_date: '2026-12-28'
+    changes:
+      release_summary: >-
+        The awx role works on a cluster of the k3s role, and upgrades of the
+        Elastic Stack and PostgreSQL no longer stop on problems that testing on
+        virtual machines brought up.
+      minor_changes:
+        - awx - Add awx_kubeconfig, for clusters that keep their credentials elsewhere, such as K3s. The default has not changed.
+        - awx - Find kubectl in /usr/local/bin, where K3s puts it.
+      bugfixes:
+        - >-
+          elastic_agent - The role did not recognise an installed agent, so an upgrade was always refused, and the
+          checks against a downgrade and an unintended upgrade did nothing.
+        - >-
+          elasticsearch - A rolling upgrade waits for shards that are starting before it judges the next node, instead of
+          stopping halfway.
+        - elasticsearch - After the last node, a rolling upgrade waits for a green cluster instead of stopping on a yellow one.
+        - >-
+          kibana, fleetserver, logstash, elastic_agent - A dry run of the whole stack's upgrade plans every component
+          instead of stopping at Kibana.
+        - kibana - The role waits until Kibana reports its release. Kibana can say it is available before that.
+        - >-
+          examples/elkstack/elastic-upgrade.yml - Upgrading a cluster whose nodes run different operating systems no
+          longer fails on the path to Python.
+        - >-
+          postgresql - Work with community.postgresql 5.0.0 and later, which removed the port and db options the role
+          used.
+        - >-
+          postgresql - Installing the package of an extension no longer moves the server past
+          postgresql_package_version. The run stops when the extension needs another release.
+        - >-
+          postgresql - Prefer the PGDG repository on RHEL, so that EL10's own postgresql18 packages are not installed
+          instead.

@@ -219,12 +219,12 @@ Testing
 | Scenario | What | Platforms |
 | --- | --- | --- |
 | `unit` | Inventory derivation, an external Elasticsearch, the rendered `kibana.yml` holding no secret, and 8 configurations the role has to refuse. No VM: runs in CI. | the control node |
-| `default` | Containers with systemd: one Elasticsearch built by its role and two Kibanas — install 9.5.6, idempotence, the compatibility check, an upgrade ahead of Elasticsearch that has to be refused, the upgrade in order, then a restart and checks from outside. | Rocky Linux 9, Ubuntu 26.04 |
+| `default` | VMs: one Elasticsearch built by its role and two Kibanas — install 9.5.6, idempotence, the compatibility check, an upgrade ahead of Elasticsearch that has to be refused, the upgrade in order, then a reboot and checks from outside. | Rocky Linux 9, Ubuntu 26.04 |
 
 ```bash
 cd roles/kibana
 molecule test -s unit
-molecule test           # containers, ~20 minutes; needs Docker
+molecule test           # ~35 minutes, ~8 GB; needs Vagrant and VirtualBox
 ```
 
 The `stack` scenario of the `elasticsearch` role tests Kibana end to end with

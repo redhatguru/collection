@@ -80,23 +80,24 @@ scenario on both Ubuntu 26.04 and Rocky Linux 9, `gitlab` one Ubuntu 24.04
 scenario that installs, backs up and upgrades in sequence, and `gitlab_runner`
 a two-VM scenario that registers a runner against a GitLab built by the
 `gitlab` role, and the Elastic roles a `unit` scenario without any machine and
-a `default` scenario in systemd containers (Docker) on Rocky Linux 9 and Ubuntu
-26.04, plus `cluster` and an end-to-end `stack` scenario in VMs for
-`elasticsearch` — see [`docs/elastic-stack.md`](docs/elastic-stack.md#testing)).
+a `default` scenario on Rocky Linux 9 and Ubuntu 26.04, plus `cluster` and an
+end-to-end `stack` scenario for `elasticsearch` — see
+[`docs/elastic-stack.md`](docs/elastic-stack.md#testing)).
 From inside a role directory:
 
 ```bash
 pip install molecule "molecule-plugins[vagrant]" python-vagrant
 ansible-galaxy collection install -r requirements.yml
 
-# Works around molecule-plugins not registering its custom vagrant module
-# with newer molecule releases.
-export ANSIBLE_LIBRARY="$(python3 -c 'import molecule_plugins, os; print(os.path.join(os.path.dirname(molecule_plugins.__file__), "vagrant", "modules"))')"
-
 molecule test
 ```
 
-Requires Vagrant and VirtualBox installed locally.
+Requires Vagrant and VirtualBox installed locally. Molecule's Vagrant driver
+uses the `community.vagrant` collection, which it also installs by itself.
+
+The VMs use addresses in `192.168.56.0/21`, the range VirtualBox allows for
+host-only networks without extra configuration. Start scenarios one after the
+other: VMs created at the same moment can be given the same forwarded SSH port.
 
 Linting (`ansible-lint` and `yamllint`) runs on every pull request via
 `.github/workflows/ansible-lint.yml`, and

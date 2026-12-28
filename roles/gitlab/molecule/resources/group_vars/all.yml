@@ -62,5 +62,5 @@ gitlab_validate_delay: 10
 # The reachability check has to dial the VM's own address: Vagrant gives
 # Ansible a forwarded 127.0.0.1, and dialling that from the controller would
 # test the controller's own port 80.
-gitlab_test_private_ip: "10.10.31.11"
+gitlab_test_private_ip: "192.168.61.31"
 gitlab_validate_reachable_address: "{{ gitlab_test_private_ip }}"

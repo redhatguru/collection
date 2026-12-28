@@ -20,7 +20,7 @@
   # "rollout status" itself watches for (unlike "Available", which can
   # stay True throughout a rolling update on the old ReplicaSet alone).
   kubernetes.core.k8s:
-    kubeconfig: /etc/kubernetes/admin.conf
+    kubeconfig: "{{ awx_kubeconfig }}"
     api_version: apps/v1
     kind: Deployment
     name: "{{ awx_name }}-{{ item }}"

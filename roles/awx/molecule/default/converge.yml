@@ -6,7 +6,7 @@
       ansible.builtin.set_fact:
         awx_test_private_ip: >-
           {{ ansible_facts['all_ipv4_addresses']
-             | select('match', '^10\.10\.14\.')
+             | select('match', '^192\.168\.61\.')
              | first }}
 
 - name: Install PostgreSQL for AWX
@@ -19,24 +19,31 @@
           - user: dbuser
             password: dbuser
     postgresql_root_password: molecule_root_pass
-    postgresql_allow_subnet: "10.10.14.0/24"
+    postgresql_allow_subnet: "192.168.61.0/24"
   tasks:
     - name: Include postgresql role
       ansible.builtin.include_role:
         name: postgresql
 
 - name: Install a single-node Kubernetes cluster
-  hosts: single
-  become: true
+  hosts: k8s_control_plane
+  vars:
+    k3s_node_ip: "{{ awx_test_private_ip }}"
+    k3s_token: "molecule-test-token-not-a-real-secret-0123456789"
+    # AWX is reached on a NodePort here, so the cluster needs no ingress.
+    k3s_metallb_enabled: false
+    k3s_traefik_enabled: false
+    k3s_cert_manager_enabled: false
   tasks:
-    - name: Include kubernetes role
+    - name: Include k3s role
       ansible.builtin.include_role:
-        name: kubernetes
+        name: k3s
 
 - name: Deploy AWX
-  hosts: single
+  hosts: k8s_control_plane
   become: true
   vars:
+    awx_kubeconfig: /etc/rancher/k3s/k3s.yaml
     awx_postgres_host: "{{ hostvars[groups['postgresql'][0]]['awx_test_private_ip'] }}"
   tasks:
     - name: Include awx role

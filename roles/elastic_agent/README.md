@@ -141,12 +141,12 @@ Testing
 | Scenario | What | Platforms |
 | --- | --- | --- |
 | `unit` | What the role derives from an inventory and 5 configurations it has to refuse. No VM: runs in CI. | the control node |
-| `default` | Containers with systemd: Elasticsearch, Kibana and a Fleet Server built by their roles, and two agents — install 9.5.6, idempotence, the compatibility check, an agent upgrade ahead of its Fleet Server that has to be refused, the upgrade of everything in order, then a restart, the agents in Fleet, and their system metrics in Elasticsearch. | Rocky Linux 9, Ubuntu 26.04 |
+| `default` | VMs: Elasticsearch, Kibana and a Fleet Server built by their roles, and two agents — install 9.5.6, idempotence, the compatibility check, an agent upgrade ahead of its Fleet Server that has to be refused, the upgrade of everything in order, then a reboot, the agents in Fleet, and their system metrics in Elasticsearch. | Rocky Linux 9, Ubuntu 26.04 |
 
 ```bash
 cd roles/elastic_agent
 molecule test -s unit
-molecule test           # containers, ~25 minutes; needs Docker
+molecule test           # ~60 minutes, ~8 GB; needs Vagrant and VirtualBox
 ```
 
 Troubleshooting

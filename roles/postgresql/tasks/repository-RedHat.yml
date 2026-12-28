@@ -20,6 +20,8 @@
     state: present
   become: true
 
+# The priority, because EL10 has packages with the same names in its own
+# repositories, such as postgresql18-server, and puts their files elsewhere.
 - name: "RHEL | Ensure the PostgreSQL package repository is configured"
   ansible.builtin.yum_repository:
     name: pgdg
@@ -28,6 +30,7 @@
     enabled: true
     gpgcheck: true
     gpgkey: "{{ postgresql_yum_repository_key_url }}"
+    priority: "10"
   become: true
 
 # The distribution's module otherwise hides the PGDG packages. EL10 has no

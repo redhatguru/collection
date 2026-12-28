@@ -3,7 +3,7 @@
   community.postgresql.postgresql_user:
     name: "{{ item.user }}"
     password: "{{ item.password }}"
-    port: "{{ postgresql_port | int }}"
+    login_port: "{{ postgresql_port | int }}"
     state: present
   become: true
   become_user: postgres

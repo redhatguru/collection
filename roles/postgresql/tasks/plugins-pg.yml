@@ -2,9 +2,9 @@
 # The selectattr drops a database with no plugins, or with an empty `plugins:`.
 - name: "ALL | Ensure each database has the extensions it asks for"
   community.postgresql.postgresql_ext:
-    db: "{{ item.0.name }}"
+    login_db: "{{ item.0.name }}"
     name: "{{ item.1 }}"
-    port: "{{ postgresql_port | int }}"
+    login_port: "{{ postgresql_port | int }}"
     state: present
   become: true
   become_user: postgres

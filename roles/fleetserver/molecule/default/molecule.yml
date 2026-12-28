@@ -1,73 +1,62 @@
 ---
-# Two Fleet Servers in containers — Rocky Linux 9 and Ubuntu 26.04, each with
-# systemd as PID 1 — for an Elasticsearch and Kibana that converge builds
-# first in one container with their own roles. Fleet's setup in Kibana is the
-# role's own work, through the Fleet API. Only what belongs to a host's kernel
-# is left out (no reboot, no firewall); the VM scenarios test those.
+# Two Fleet Servers in VMs, on Rocky Linux 9 and Ubuntu 26.04, for an
+# Elasticsearch and Kibana that converge builds first on one VM with their own
+# roles. Fleet's setup in Kibana is the role's own work, through the Fleet API.
 #
 # converge installs 9.5.6 throughout, idempotence proves a second run neither
 # changes Fleet nor enrolls again, side_effect runs the compatibility check and
 # upgrades Elasticsearch, Kibana and Fleet Server in that order. verify checks
 # each Fleet Server and what Fleet says about them.
+#
+# Needs about 9 GB of free memory.
 dependency:
   name: galaxy
 driver:
-  name: docker
+  name: vagrant
+  parallel: false
+  provider:
+    name: virtualbox
 platforms:
   - name: fs-stack
-    image: rockylinux/rockylinux:9
-    dockerfile: ../resources/Dockerfile.j2
-    pre_build_image: false
-    command: /sbin/init
-    cgroupns_mode: host
-    privileged: false
-    volumes:
-      - /sys/fs/cgroup:/sys/fs/cgroup:rw
-    tmpfs:
-      - /run
-      - /run/lock
-      - /tmp
-    docker_networks:
-      - name: molecule-fleetserver
-    networks:
-      - name: molecule-fleetserver
+    box: bento/rockylinux-9
+    memory: 4608
+    cpus: 2
     groups:
       - elasticsearch_cluster
       - kibana
+    interfaces:
+      - network_name: private_network
+        ip: 192.168.62.51
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
   - name: fs-rocky9
-    image: rockylinux/rockylinux:9
-    dockerfile: ../resources/Dockerfile.j2
-    pre_build_image: false
-    command: /sbin/init
-    cgroupns_mode: host
-    privileged: false
-    volumes:
-      - /sys/fs/cgroup:/sys/fs/cgroup:rw
-    tmpfs:
-      - /run
-      - /run/lock
-      - /tmp
-    networks:
-      - name: molecule-fleetserver
+    box: bento/rockylinux-9
+    memory: 2048
+    cpus: 2
     groups:
       - fleet_server
+    interfaces:
+      - network_name: private_network
+        ip: 192.168.62.52
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
   - name: fs-ubuntu2604
-    image: ubuntu:26.04
-    dockerfile: ../resources/Dockerfile.j2
-    pre_build_image: false
-    command: /sbin/init
-    cgroupns_mode: host
-    privileged: false
-    volumes:
-      - /sys/fs/cgroup:/sys/fs/cgroup:rw
-    tmpfs:
-      - /run
-      - /run/lock
-      - /tmp
-    networks:
-      - name: molecule-fleetserver
+    box: bento/ubuntu-26.04
+    memory: 2048
+    cpus: 2
     groups:
       - fleet_server
+    interfaces:
+      - network_name: private_network
+        ip: 192.168.62.53
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
 provisioner:
   name: ansible
   env:
@@ -78,9 +67,9 @@ provisioner:
     side_effect: ../resources/side-effect.yml
     verify: ../resources/verify.yml
   # Inline rather than in group_vars files: the scenario sets other roles'
-  # variables too. Containers publish their own name, which Docker's network
-  # resolves, so no host needs an address set. Every password here is
-  # obviously not a secret: it is in a public repository.
+  # variables too. Vagrant hands Ansible a forwarded 127.0.0.1, so every host
+  # publishes its private address instead. Every password here is obviously
+  # not a secret: it is in a public repository.
   inventory:
     group_vars:
       all:
@@ -106,6 +95,14 @@ provisioner:
         fleetserver_version: 9.5.6
         fleetserver_admin_password: Molecule-elastic-not-a-secret
         fleetserver_validate_retries: 90
+    host_vars:
+      fs-stack:
+        elasticsearch_publish_host: 192.168.62.51
+        kibana_publish_host: 192.168.62.51
+      fs-rocky9:
+        fleetserver_publish_host: 192.168.62.52
+      fs-ubuntu2604:
+        fleetserver_publish_host: 192.168.62.53
 verifier:
   name: ansible
 scenario:
@@ -122,3 +119,9 @@ scenario:
     - verify
     - cleanup
     - destroy
+ansible:
+  cfg:
+    ssh_connection:
+      retries: 5
+    defaults:
+      timeout: 60

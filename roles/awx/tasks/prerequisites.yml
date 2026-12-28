@@ -22,7 +22,7 @@
     state: present
     # Only affects apt (dnf/yum ignore it): without a fresh index, a host
     # that never ran "apt update" before this role (e.g. awx applied on
-    # its own, not right after the kubernetes role) fails with "Unable to
+    # its own, not right after the k3s role) fails with "Unable to
     # locate package" instead of installing it.
     update_cache: true
   become: true

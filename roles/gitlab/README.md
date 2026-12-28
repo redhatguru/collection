@@ -693,10 +693,6 @@ cd roles/gitlab
 pip install molecule "molecule-plugins[vagrant]" python-vagrant
 ansible-galaxy collection install -r requirements.yml
 
-# Works around molecule-plugins not registering its custom vagrant module
-# with newer molecule releases.
-export ANSIBLE_LIBRARY="$(python3 -c 'import molecule_plugins, os; print(os.path.join(os.path.dirname(molecule_plugins.__file__), "vagrant", "modules"))')"
-
 molecule test
 ```
 

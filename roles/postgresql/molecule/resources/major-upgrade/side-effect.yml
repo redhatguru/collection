@@ -25,8 +25,8 @@
 
     - name: "ALL | Read the row from whichever server answers"
       community.postgresql.postgresql_query:
-        db: molecule_shop
-        port: 5433
+        login_db: molecule_shop
+        login_port: 5433
         query: "SELECT current_setting('server_version_num') AS version, name FROM survivor"
       become: true
       become_user: postgres
