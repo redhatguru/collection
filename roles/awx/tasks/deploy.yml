@@ -1,7 +1,7 @@
 ---
 - name: "ALL | Deploy AWX"
   kubernetes.core.k8s:
-    kubeconfig: /etc/kubernetes/admin.conf
+    kubeconfig: "{{ awx_kubeconfig }}"
     state: present
     definition: "{{ lookup('ansible.builtin.template', 'awx-instance.yaml.j2') }}"
   become: true
@@ -12,7 +12,7 @@
   # it runs first completes), so existence has to be polled for separately
   # before waiting on a condition makes sense.
   kubernetes.core.k8s_info:
-    kubeconfig: /etc/kubernetes/admin.conf
+    kubeconfig: "{{ awx_kubeconfig }}"
     api_version: apps/v1
     kind: Deployment
     name: "{{ awx_name }}-{{ item }}"
@@ -28,7 +28,7 @@
 
 - name: "ALL | Wait for the AWX deployments to become available"
   kubernetes.core.k8s:
-    kubeconfig: /etc/kubernetes/admin.conf
+    kubeconfig: "{{ awx_kubeconfig }}"
     api_version: apps/v1
     kind: Deployment
     name: "{{ awx_name }}-{{ item }}"

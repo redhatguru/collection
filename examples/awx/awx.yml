@@ -1,8 +1,9 @@
 ---
 - name: Deploy AWX
-  hosts: single:masters
+  hosts: k8s_control_plane[0]
   become: true
   vars:
+    awx_kubeconfig: "/etc/rancher/k3s/k3s.yaml"
     awx_namespace: "awx"
     awx_operator_version: "2.19.1"
     awx_operator_kube_rbac_proxy_image: "quay.io/brancz/kube-rbac-proxy:v0.15.0"
@@ -10,7 +11,7 @@
     awx_service_type: "ClusterIP"
     awx_ingress_enabled: true
     awx_ingress_host: "awx.devlab.local"
-    awx_ingress_class_name: "nginx"
+    awx_ingress_class_name: "traefik"
     awx_ingress_tls_secret: ""
     awx_admin_user: "admin"
     awx_admin_password: "AnotherChangeMe123!"

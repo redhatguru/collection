@@ -1,14 +1,14 @@
 ---
 - name: Verify
-  hosts: single
+  hosts: k8s_control_plane
   become: true
   environment:
-    KUBECONFIG: /etc/kubernetes/admin.conf
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
   tasks:
     - name: Check node is Ready
       ansible.builtin.command:
         argv:
-          - kubectl
+          - /usr/local/bin/kubectl
           - get
           - nodes
           - -o
@@ -23,7 +23,7 @@
     - name: Check AWX deployments are available
       ansible.builtin.command:
         argv:
-          - kubectl
+          - /usr/local/bin/kubectl
           - get
           - deployment
           - "{{ (awx_name | default('awx')) }}-{{ item }}"

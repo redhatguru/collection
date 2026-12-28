@@ -19,7 +19,9 @@
 - name: "ALL | Install the AWX Operator"
   ansible.builtin.command: kubectl apply -k /etc/kubernetes/awx-operator-kustomize
   environment:
-    KUBECONFIG: /etc/kubernetes/admin.conf
+    KUBECONFIG: "{{ awx_kubeconfig }}"
+    # K3s puts kubectl here, which sudo leaves out of the path on RHEL.
+    PATH: "{{ ansible_facts['env']['PATH'] }}:/usr/local/bin"
   become: true
   changed_when: false
   register: awx_operator_apply
@@ -29,7 +31,7 @@
 
 - name: "ALL | Wait for the AWX Operator controller-manager to become available"
   kubernetes.core.k8s:
-    kubeconfig: /etc/kubernetes/admin.conf
+    kubeconfig: "{{ awx_kubeconfig }}"
     api_version: apps/v1
     kind: Deployment
     name: awx-operator-controller-manager

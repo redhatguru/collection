@@ -1,6 +1,10 @@
 ---
 # defaults file for awx
 
+# Credentials for the cluster, on the host this role runs on. A kubeadm cluster
+# has them here, K3s (the k3s role) in /etc/rancher/k3s/k3s.yaml.
+awx_kubeconfig: "/etc/kubernetes/admin.conf"
+
 # Kubernetes namespace the AWX Operator and the AWX instance are deployed
 # into. Both are deployed into the same namespace for simplicity.
 awx_namespace: "awx"
@@ -27,21 +31,18 @@ awx_service_type: "NodePort"
 awx_nodeport_port: 30080
 
 # Expose AWX through an Ingress instead of (or on top of) awx_service_type,
-# via the ingress-nginx controller installed by the kubernetes role
-# (kubernetes_ingress_enabled). awx_ingress_host must be set when this is
-# true. awx_ingress_tls_secret, if set, names a TLS secret already present
+# via the cluster's ingress controller. Set awx_ingress_class_name to the class
+# it registers: "traefik" for the k3s role. awx_ingress_host must be set when
+# this is true. awx_ingress_tls_secret, if set, names a TLS secret already present
 # in awx_namespace to terminate HTTPS with; left empty, the Ingress is
 # HTTP-only.
 awx_ingress_enabled: false
 awx_ingress_host: ""
 awx_ingress_class_name: "nginx"
 awx_ingress_tls_secret: ""
-# Purely informational: which VIP (e.g. one from the kubernetes role's
-# kubernetes_vips/kubernetes_vip_pool_*) you intend awx_ingress_host's DNS
-# record to point at. Not required — the ingress-nginx controller answers
-# on every VIP a master holds regardless of which one DNS actually uses —
-# but setting it makes the report below print the exact DNS record needed
-# instead of you having to work it out yourself.
+# Purely informational: the address awx_ingress_host's DNS record should point
+# at, such as the k3s role's k3s_traefik_loadbalancer_ip. Setting it makes the
+# report print the exact DNS record needed.
 awx_ingress_address: ""
 
 # AWX admin (superuser) account, created on first boot.

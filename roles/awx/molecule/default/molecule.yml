@@ -12,10 +12,10 @@ platforms:
     memory: 12288
     cpus: 6
     groups:
-      - single
+      - k8s_control_plane
     interfaces:
       - network_name: private_network
-        ip: 10.10.14.11
+        ip: 192.168.61.11
     instance_raw_config_args:
       - "vm.boot_timeout = 600"
     config_options:
@@ -28,7 +28,7 @@ platforms:
       - postgresql
     interfaces:
       - network_name: private_network
-        ip: 10.10.14.12
+        ip: 192.168.61.12
     instance_raw_config_args:
       - "vm.boot_timeout = 600"
     config_options:
