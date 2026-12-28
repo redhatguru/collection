@@ -1,0 +1,98 @@
+---
+- name: "ALL | Ensure the directory for iPXE exists"
+  ansible.builtin.file:
+    path: "{{ pxeboot_ipxe_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  register: pxeboot_ipxe_directory
+  become: true
+
+- name: "ALL | Provide the bootloaders"
+  # A dry run cannot download into a directory that it only would have created.
+  when: not (ansible_check_mode and pxeboot_ipxe_directory is changed)
+  block:
+    - name: "ALL | Download iPXE for BIOS clients"
+      ansible.builtin.get_url:
+        url: "{{ pxeboot_ipxe_url }}/ipxe.iso"
+        dest: "{{ pxeboot_download_dir }}/ipxe-{{ pxeboot_ipxe_version }}.iso"
+        checksum: "{{ pxeboot_ipxe_iso_checksum }}"
+        owner: root
+        group: root
+        mode: "0644"
+      register: pxeboot_ipxe_iso
+      until: pxeboot_ipxe_iso is succeeded
+      retries: 3
+      delay: 10
+      become: true
+      when: pxeboot_bios_enabled | bool
+
+    - name: "ALL | Download iPXE for UEFI clients"
+      ansible.builtin.get_url:
+        url: "{{ pxeboot_ipxe_url }}/ipxeboot.tar.gz"
+        dest: "{{ pxeboot_download_dir }}/ipxeboot-{{ pxeboot_ipxe_version }}.tar.gz"
+        checksum: "{{ pxeboot_ipxe_archive_checksum }}"
+        owner: root
+        group: root
+        mode: "0644"
+      register: pxeboot_ipxe_archive
+      until: pxeboot_ipxe_archive is succeeded
+      retries: 3
+      delay: 10
+      become: true
+      when: pxeboot_uefi_enabled | bool
+
+    - name: "ALL | Unpack iPXE for BIOS clients"
+      community.general.iso_extract:
+        image: "{{ pxeboot_download_dir }}/ipxe-{{ pxeboot_ipxe_version }}.iso"
+        dest: "{{ pxeboot_ipxe_dir }}"
+        files:
+          - ipxe.lkrn
+        force: false
+      become: true
+      when: pxeboot_bios_enabled | bool
+
+    - name: "ALL | Unpack iPXE for UEFI clients"
+      ansible.builtin.unarchive:
+        src: "{{ pxeboot_download_dir }}/ipxeboot-{{ pxeboot_ipxe_version }}.tar.gz"
+        dest: "{{ pxeboot_ipxe_dir }}"
+        remote_src: true
+        creates: "{{ pxeboot_ipxe_dir }}/ipxeboot/x86_64/{{ pxeboot_uefi_bootfile }}"
+        owner: root
+        group: root
+      become: true
+      when: pxeboot_uefi_enabled | bool
+
+    - name: "ALL | Ensure the TFTP root holds the bootloaders"
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "{{ pxeboot_tftp_root }}/{{ item | basename }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+      loop: "{{ pxeboot_bootloader_sources }}"
+      loop_control:
+        label: "{{ item | basename }}"
+      become: true
+
+    - name: "ALL | Ensure the PXELINUX configuration directory exists"
+      ansible.builtin.file:
+        path: "{{ pxeboot_tftp_root }}/pxelinux.cfg"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      become: true
+      when: pxeboot_bios_enabled | bool
+
+    - name: "ALL | Ensure PXELINUX starts iPXE with the menu script"
+      ansible.builtin.template:
+        src: pxelinux.cfg.j2
+        dest: "{{ pxeboot_tftp_root }}/pxelinux.cfg/default"
+        owner: root
+        group: root
+        mode: "0644"
+      become: true
+      when: pxeboot_bios_enabled | bool

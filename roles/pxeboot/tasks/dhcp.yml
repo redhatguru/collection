@@ -1,0 +1,11 @@
+---
+- name: "ALL | Ensure dnsmasq has the configuration of the selected DHCP mode"
+  ansible.builtin.template:
+    src: dnsmasq-dhcp.conf.j2
+    dest: /etc/pxeboot-dhcp.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: "dnsmasq --conf-file=%s --test"
+  become: true
+  notify: "ALL | Restart dnsmasq"

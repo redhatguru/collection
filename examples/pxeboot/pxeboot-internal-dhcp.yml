@@ -1,0 +1,27 @@
+---
+# Example playbook for the pxeboot role: a separate network in which the PXE server also hands out the addresses.
+#
+# Inventory:
+#   [pxe_server]
+#   pxe-server-01
+#
+# Do not use this in a network that already has a DHCP server.
+- name: Deploy a PXE boot server that is also the DHCP server
+  hosts: pxe_server
+  tasks:
+    - name: Set up the PXE boot server
+      ansible.builtin.include_role:
+        name: redhatguru.general.pxeboot
+      vars:
+        # The interface in the network of the clients
+        pxeboot_interface: eth1
+
+        pxeboot_dhcp: true
+        pxeboot_dhcp_range_start: 192.0.2.100
+        pxeboot_dhcp_range_end: 192.0.2.199
+        pxeboot_dhcp_router: 192.0.2.1
+        pxeboot_dhcp_dns_servers:
+          - 192.0.2.1
+
+        pxeboot_memtest: true
+        pxeboot_ubuntu: true

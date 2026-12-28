@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+# Loads iPXE, which shows the menu.
+DEFAULT ipxe
+PROMPT 0
+
+LABEL ipxe
+  KERNEL ipxe.lkrn
+  INITRD autoexec.ipxe

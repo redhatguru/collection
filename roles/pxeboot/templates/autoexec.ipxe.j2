@@ -1,0 +1,71 @@
+#!ipxe
+# {{ ansible_managed }}
+
+isset ${ip} || dhcp || goto no_network
+
+{% macro key(number) %}{{ '--key ' ~ number ~ ' ' if number < 10 else '' }}{% endmacro %}
+{% macro image_item(image, number) %}
+{{ 'iseq ${platform} efi || ' if 'uefi' not in image.firmware else '' }}item {{ key(number) }}{{ image.id }} {{ number }}. {{ image.label }} {{ image.version }}
+{% endmacro %}
+{% macro choose(default) %}
+choose{{ ' --default ' ~ default if default else '' }}{{ ' --timeout ' ~ (pxeboot_menu_timeout | int * 1000) if default and pxeboot_menu_timeout | int > 0 else '' }} selected || goto menu
+goto ${selected}
+{% endmacro %}
+{% set bios_only = pxeboot_images | rejectattr('firmware', 'contains', 'uefi') | map(attribute='id') | list %}
+{% set default_category = pxeboot_menu | selectattr('images', 'contains', pxeboot_menu_default) | map(attribute='id') | first | default('') %}
+:menu
+set default_item {{ default_category | default(pxeboot_menu_default, true) }}
+{% if pxeboot_menu_default in bios_only %}
+iseq ${platform} efi && set default_item local ||
+{% endif %}
+menu {{ pxeboot_menu_title }}
+{% for category in pxeboot_menu %}
+{{ 'iseq ${platform} efi || ' if category.images | difference(bios_only) | length == 0 else '' }}item {{ key(loop.index) }}{{ category.id }} {{ loop.index }}. {{ category.name }}
+{% endfor %}
+{% for image in pxeboot_images_uncategorized %}
+{{ image_item(image, pxeboot_menu | length + loop.index) -}}
+{% endfor %}
+item --gap
+item --key l local L. Boot from the local disk
+item --key s shell S. iPXE shell
+{{ choose('${default_item}') -}}
+{% for category in pxeboot_menu %}
+
+:{{ category.id }}
+{% if category.id == default_category %}
+set default_item {{ pxeboot_menu_default }}
+{% if pxeboot_menu_default in bios_only %}
+iseq ${platform} efi && set default_item menu ||
+{% endif %}
+{% endif %}
+menu {{ pxeboot_menu_title }} - {{ category.name }}
+{% for id in category.images %}
+{{ image_item(pxeboot_images | selectattr('id', 'equalto', id) | first, loop.index) -}}
+{% endfor %}
+item --gap
+item --key b menu B. Back
+{{ choose('${default_item}' if category.id == default_category else '') -}}
+{% endfor %}
+
+:local
+iseq ${platform} efi && exit 1 ||
+sanboot --no-describe --drive 0x80 || goto failed
+
+:shell
+shell
+goto menu
+{% for image in pxeboot_images_enabled %}
+
+:{{ image.id }}
+{% include 'boots/' ~ image.id ~ '.ipxe.j2' %}
+{% endfor %}
+
+:no_network
+echo No DHCP server answered.
+prompt --timeout 30000 Press a key to try again. ||
+dhcp && goto menu || goto no_network
+
+:failed
+echo Starting ${selected} failed.
+prompt --timeout 30000 Press a key to return to the menu. ||
+goto menu

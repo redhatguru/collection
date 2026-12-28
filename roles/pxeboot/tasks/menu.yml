@@ -1,0 +1,9 @@
+---
+- name: "ALL | Ensure the boot menu lists the enabled images"
+  ansible.builtin.template:
+    src: autoexec.ipxe.j2
+    dest: "{{ pxeboot_tftp_root }}/autoexec.ipxe"
+    owner: root
+    group: root
+    mode: "0644"
+  become: true

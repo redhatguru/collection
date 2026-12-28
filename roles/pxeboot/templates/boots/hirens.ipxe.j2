@@ -1,0 +1,4 @@
+imgfree
+kernel {{ pxeboot_image_url }}/hirens/{{ pxeboot_hirens_version }}/wimboot rawwim || goto failed
+initrd --name boot.wim {{ pxeboot_image_url }}/hirens/{{ pxeboot_hirens_version }}/boot.wim boot.wim || goto failed
+boot || goto failed

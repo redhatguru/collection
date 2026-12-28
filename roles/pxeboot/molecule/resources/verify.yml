@@ -1,0 +1,201 @@
+---
+- name: Verify each server
+  hosts: all
+  become: true
+  vars:
+    pxeboot_interface: >-
+      {{ ansible_facts['interfaces'] | map('replace', '-', '_') | map('extract', ansible_facts) | select('defined')
+         | selectattr('ipv4.address', 'defined') | selectattr('ipv4.address', 'equalto', pxeboot_test_ip)
+         | map(attribute='device') | first }}
+  tasks:
+    - name: Read the state of the services
+      ansible.builtin.service_facts:
+
+    - name: Ensure dnsmasq and nginx run and start at boot
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['services'][item]['state'] == 'running'
+          - ansible_facts['services'][item]['status'] == 'enabled'
+      loop:
+        - dnsmasq.service
+        - nginx.service
+
+    - name: Read the generated menu
+      ansible.builtin.slurp:
+        src: /var/lib/tftpboot/autoexec.ipxe
+      register: pxeboot_verify_menu_file
+
+    - name: Enable every image in the images scenario
+      ansible.builtin.set_fact:
+        pxeboot_memtest: true
+        pxeboot_hirens: true
+        pxeboot_ubuntu: true
+        pxeboot_ultimatebootcd: true
+      when: pxeboot_test_all_images | default(false)
+
+    - name: Print the report again
+      ansible.builtin.include_role:
+        name: pxeboot
+        tasks_from: report
+        public: true
+
+    - name: Keep the menu and the report for the checks
+      ansible.builtin.set_fact:
+        pxeboot_verify_menu: "{{ pxeboot_verify_menu_file.content | b64decode }}"
+        pxeboot_verify_report: "{{ lookup('ansible.builtin.template', '../../templates/report.txt.j2') }}"
+        pxeboot_verify_all: "{{ pxeboot_test_all_images | default(false) }}"
+
+    - name: Ensure the menu and the report hold only the enabled images
+      ansible.builtin.assert:
+        that:
+          - (':' ~ item.id ~ '\n' in pxeboot_verify_menu) == item.enabled
+          - (item.label in pxeboot_verify_menu) == item.enabled
+          - >-
+            pxeboot_verify_report is search(item.label | regex_escape ~ ' *: '
+            ~ ('enabled and installed' if item.enabled else '(disabled|not applicable)'))
+        fail_msg: "{{ item.label }} does not match its setting."
+      loop:
+        - {id: memtest, label: Memtest86+, enabled: "{{ pxeboot_verify_all or pxeboot_memtest | default(false) }}"}
+        - {id: hirens, label: Hiren's BootCD PE, enabled: "{{ pxeboot_verify_all }}"}
+        - {id: ubuntu, label: Ubuntu Live, enabled: "{{ pxeboot_verify_all }}"}
+        - {id: ultimatebootcd, label: Ultimate Boot CD, enabled: "{{ pxeboot_verify_all }}"}
+      loop_control:
+        label: "{{ item.label }}"
+
+    - name: Ensure the images are in the expected part of the menu
+      ansible.builtin.assert:
+        that:
+          - (pxeboot_verify_menu is search('(?m)^item .*' ~ item.name ~ '$')) == (item.images | length > 0)
+          - (('menu PXE Boot Menu - ' ~ item.name) in pxeboot_verify_menu) == (item.images | length > 0)
+          - (('\n' ~ item.name ~ '\n  - ') in pxeboot_verify_report) == (item.images | length > 0)
+          - pxeboot_verify_submenu | regex_findall('item --key [0-9] (\w+)') == item.images
+      loop: "{{ pxeboot_test_menu | default([]) }}"
+      loop_control:
+        label: "{{ item.name }}"
+      vars:
+        pxeboot_verify_heading: "menu PXE Boot Menu - {{ item.name }}\n"
+        pxeboot_verify_submenu: "{{ (pxeboot_verify_menu.split(pxeboot_verify_heading)[1] | default('')).split('\nchoose ')[0] }}"
+
+    - name: Ensure images without a category are in the main menu
+      ansible.builtin.assert:
+        that: >-
+          pxeboot_verify_menu.split('\nchoose ')[0]
+          | regex_findall('(?m)item --key [0-9] (?!category_)(\w+)') == pxeboot_test_main_menu
+      when: pxeboot_test_main_menu is defined
+
+    - name: Ensure the report explains the external DHCP server only when there is one to configure
+      ansible.builtin.assert:
+        that:
+          - (('next-server ' ~ pxeboot_test_ip) in pxeboot_verify_report) == pxeboot_verify_external
+          - ('Set-DhcpServerv4OptionValue' in pxeboot_verify_report) == pxeboot_verify_external
+          - ('"client-classes"' in pxeboot_verify_report) == pxeboot_verify_external
+      vars:
+        pxeboot_verify_external: >-
+          {{ not (pxeboot_dhcp | default(false)) and not (pxeboot_dhcp_proxy_enabled | default(false)) }}
+
+    - name: Look up the port of Samba
+      ansible.builtin.wait_for:
+        port: 445
+        host: "{{ pxeboot_test_ip }}"
+        state: "{{ 'started' if pxeboot_verify_all else 'stopped' }}"
+        timeout: 10
+
+- name: Verify the servers from a client
+  hosts: pxeboot-ubuntu2604:pxeboot-images-ubuntu
+  become: true
+  vars:
+    pxeboot_verify_servers: "{{ groups['all'] | map('extract', hostvars) | list }}"
+    pxeboot_verify_interface: >-
+      {{ ansible_facts['interfaces'] | map('replace', '-', '_') | map('extract', ansible_facts) | select('defined')
+         | selectattr('ipv4.address', 'defined') | selectattr('ipv4.address', 'equalto', pxeboot_test_ip)
+         | map(attribute='device') | first }}
+  tasks:
+    - name: Install the client programs
+      ansible.builtin.apt:
+        name:
+          - curl
+          - smbclient
+        state: present
+        update_cache: true
+
+    - name: Load the bootfiles and the menu over TFTP
+      ansible.builtin.command:
+        argv: [curl, --silent, --show-error, --fail, --max-time, "60", --output, /dev/null, --write-out,
+               "%{size_download}", "tftp://{{ item.0.pxeboot_test_ip }}/{{ item.1 }}"]
+      register: pxeboot_verify_tftp
+      changed_when: false
+      failed_when: pxeboot_verify_tftp.rc != 0 or pxeboot_verify_tftp.stdout | int == 0
+      loop: "{{ pxeboot_verify_bios | product(['pxelinux.0', 'ldlinux.c32', 'pxelinux.cfg/default', 'ipxe.lkrn',
+                                               'autoexec.ipxe'])
+                + pxeboot_verify_snponly | product(['snponly.efi'])
+                + pxeboot_verify_ipxe | product(['ipxe.efi', 'autoexec.ipxe']) }}"
+      loop_control:
+        label: "{{ item.0.inventory_hostname }} {{ item.1 }}"
+      vars:
+        pxeboot_verify_bios: "{{ pxeboot_verify_servers | rejectattr('pxeboot_bios_enabled', 'defined') | list }}"
+        pxeboot_verify_ipxe: "{{ pxeboot_verify_servers | selectattr('pxeboot_uefi_bootfile', 'defined') | list }}"
+        pxeboot_verify_snponly: >-
+          {{ pxeboot_verify_servers | rejectattr('pxeboot_uefi_bootfile', 'defined')
+             | rejectattr('pxeboot_uefi_enabled', 'defined') | list }}
+
+    - name: Load every file the menus refer to over HTTP
+      ansible.builtin.uri:
+        url: "{{ item }}"
+        method: HEAD
+      loop: >-
+        {{ pxeboot_verify_servers | map(attribute='pxeboot_verify_menu')
+           | map('regex_findall', '(?:^|[ =])(http://\S+)', multiline=true) | flatten | unique }}
+
+    - name: Ask for an address as a client with each firmware type
+      ansible.builtin.script:
+        cmd: "dhcp_probe.py {{ pxeboot_verify_interface }} {{ item }}"
+        executable: python3
+      register: pxeboot_verify_offers
+      changed_when: false
+      loop: [0, 7, 9]
+
+    - name: Ensure only the servers with a DHCP mode answer
+      ansible.builtin.assert:
+        that: item.stdout | from_json | list | sort == pxeboot_verify_expected | sort
+        fail_msg: "Got {{ item.stdout }}, expected answers of {{ pxeboot_verify_expected }}"
+      loop: "{{ pxeboot_verify_offers.results }}"
+      loop_control:
+        label: "architecture {{ item.item }}"
+      vars:
+        pxeboot_verify_expected: >-
+          {{ (pxeboot_verify_servers | selectattr('pxeboot_dhcp', 'defined') | list
+              + pxeboot_verify_servers | selectattr('pxeboot_dhcp_proxy_enabled', 'defined') | list)
+             | map(attribute='pxeboot_test_ip') | list }}
+
+    - name: Ensure the DHCP server hands out an address, its options and the right bootfile
+      ansible.builtin.assert:
+        that:
+          - pxeboot_verify_offer.address is match('10\.77\.9\.1[0-5][0-9]$')
+          - pxeboot_verify_offer.next_server == '10.77.9.11'
+          - pxeboot_verify_offer.routers == ['10.77.9.1']
+          - pxeboot_verify_offer.dns == ['10.77.9.2', '10.77.9.3']
+          - pxeboot_verify_offer.bootfile == ('pxelinux.0' if item.item == 0 else 'snponly.efi')
+      loop: "{{ pxeboot_verify_offers.results }}"
+      loop_control:
+        label: "architecture {{ item.item }}"
+      vars:
+        pxeboot_verify_offer: "{{ (item.stdout | from_json)['10.77.9.11'] }}"
+      when: "'pxeboot-ubuntu2404' in groups['all']"
+
+    - name: Ensure proxy-DHCP hands out no address
+      ansible.builtin.assert:
+        that: (item.stdout | from_json)['10.77.9.13'].address == '0.0.0.0'
+      loop: "{{ pxeboot_verify_offers.results }}"
+      loop_control:
+        label: "architecture {{ item.item }}"
+      when: "'pxeboot-rocky9' in groups['all']"
+
+    - name: Read a program of Hiren's BootCD PE from the share as a guest
+      ansible.builtin.command:
+        argv: [smbclient, "//{{ item.pxeboot_test_ip }}/pxeboot-hirens", --no-pass, --command,
+               'get "Programs/7-Zip/7zFM.exe" /dev/null']
+      changed_when: false
+      loop: "{{ pxeboot_verify_servers }}"
+      loop_control:
+        label: "{{ item.inventory_hostname }}"
+      when: pxeboot_verify_all

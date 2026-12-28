@@ -1,44 +1,83 @@
 ---
-# defaults file for pxeboot
+# Network. The address has to be one that the PXE clients can reach.
+pxeboot_interface: "{{ ansible_facts['default_ipv4']['interface'] | default('') }}"
+pxeboot_server_ip: "{{ (ansible_facts[pxeboot_interface | replace('-', '_')] | default({})).get('ipv4', {}).get('address', '') }}"
 
-# Network interface dnsmasq listens for DHCP-proxy and/or TFTP requests on.
-pxeboot_interface: "{{ ansible_default_ipv4.interface }}"
-
-# Whether this host should also run dnsmasq's proxy-DHCP service. It never
-# hands out IP leases itself — only PXE-specific information — so it's
-# safe to run alongside an existing DHCP server on the same network. Set
-# to false if you already run your own DHCP server and would rather
-# configure PXE booting there directly (see the report at the end of this
-# role for exactly which settings to add to it); this host then only
-# serves TFTP.
-pxeboot_dhcp_proxy_enabled: true
-
-# An address within the subnet PXE clients boot from — dnsmasq's
-# --dhcp-range=<addr>,proxy only needs one address to identify which
-# directly-connected subnet to answer PXE requests on (it auto-detects
-# the netmask from the interface). Must be set when
-# pxeboot_dhcp_proxy_enabled is true.
-pxeboot_dhcp_proxy_address: ""
-
-# Where boot files (bootloader, menu config, boot images) are served from
-# via TFTP.
+# Directories
 pxeboot_tftp_root: /var/lib/tftpboot
+pxeboot_http_root: "{{ pxeboot_tftp_root }}"
+pxeboot_download_dir: /var/cache/pxeboot
 
-# Memtest86+ release fetched from memtest.org, and its published SHA256
-# checksum (from https://www.memtest.org/download/v<version>/sha256sum.txt)
-# — verified against the actual upstream binaries.zip, not taken on faith.
-pxeboot_memtest_version: "8.10"
-pxeboot_memtest_checksum: "sha256:7e6c5162cb84ab959aeb9d13c9cfd6976b0dec3b34936b73820b20c55eb26c29"
+# HTTP serves the boot images. Every image but Memtest86+ needs it.
+pxeboot_http_enabled: true
+pxeboot_http_port: 80
 
-# Open the host firewall for DHCP-proxy (67, 4011) and TFTP (69) traffic.
+# Open the ports in ufw or firewalld
 pxeboot_firewall_enabled: true
 
-# Serve pxeboot_tftp_root over HTTP too (via nginx), so kickstart/preseed
-# installs can pull large install trees over one TCP connection instead
-# of TFTP's small, ack-per-block transfers — chosen over NFS since it
-# needs no rpcbind/mountd ports and is what Anaconda/debian-installer
-# expect out of the box.
-pxeboot_http_enabled: true
+# Firmware to support
+pxeboot_bios_enabled: true
+pxeboot_uefi_enabled: true
 
-# Port the HTTP server listens on.
-pxeboot_http_port: 80
+# Bootloader. snponly.efi uses the network driver of the firmware, ipxe.efi brings its own.
+pxeboot_uefi_bootfile: snponly.efi
+pxeboot_ipxe_version: "2.0.0"
+pxeboot_ipxe_url: "https://github.com/ipxe/ipxe/releases/download/v{{ pxeboot_ipxe_version }}"
+pxeboot_ipxe_archive_checksum: "sha256:01a526d4cc791fc30362259c609d6c506cc64a7bdff51b9a5eb788354e17eee1"
+pxeboot_ipxe_iso_checksum: "sha256:c5320fdb63d05b63aa9b42f7ff3184f2dccb7c9ed2545fbf3f1a2f2ba130a563"
+
+# Boot menu. The default is started after the timeout, in seconds; 0 waits for a choice.
+pxeboot_menu_title: PXE Boot Menu
+pxeboot_menu_timeout: 30
+pxeboot_menu_default: local
+
+# DHCP server on this host. Leave it off when another device hands out the addresses.
+pxeboot_dhcp: false
+pxeboot_dhcp_range_start: ""
+pxeboot_dhcp_range_end: ""
+pxeboot_dhcp_netmask: "{{ (ansible_facts[pxeboot_interface | replace('-', '_')] | default({})).get('ipv4', {}).get('netmask', '') }}"
+pxeboot_dhcp_lease_time: 12h
+pxeboot_dhcp_router: ""
+pxeboot_dhcp_dns_servers: []
+pxeboot_dhcp_domain: ""
+
+# Proxy-DHCP. Adds only the boot options to the answers of another DHCP server, which needs no change.
+pxeboot_dhcp_proxy_enabled: false
+pxeboot_dhcp_proxy_address: "{{ (ansible_facts[pxeboot_interface | replace('-', '_')] | default({})).get('ipv4', {}).get('network', '') }}"
+
+# Boot images. Images with the same category share a submenu, and one with an empty category is in the main menu.
+
+# Memtest86+
+pxeboot_memtest: false
+pxeboot_memtest_category: Troubleshooting
+pxeboot_memtest_version: "9.10"
+pxeboot_memtest_url: >-
+  https://www.memtest.org/download/v{{ pxeboot_memtest_version }}/mt86plus_{{ pxeboot_memtest_version }}.binaries.zip
+pxeboot_memtest_checksum: "sha256:a82fbb992639190fa489bf20b2aff79193616fa5ac4637efdc293f7d759f2a93"
+
+# Hiren's BootCD PE
+pxeboot_hirens: false
+pxeboot_hirens_category: Troubleshooting
+pxeboot_hirens_version: "2.0.2"
+pxeboot_hirens_url: "https://www.hirensbootcd.org/files/HBCD_PE_x64_v{{ pxeboot_hirens_version }}.iso"
+pxeboot_hirens_checksum: "sha256:8a0544f36b834247ebdae2713ee002381cb37ab3c4892b4e3b9c09206e04a337"
+# On RHEL, wimlib comes from EPEL. Set this to false when the repository is already managed.
+pxeboot_epel_enabled: true
+pxeboot_wimboot_version: "2.9.0"
+pxeboot_wimboot_url: "https://github.com/ipxe/wimboot/releases/download/v{{ pxeboot_wimboot_version }}/wimboot"
+pxeboot_wimboot_checksum: "sha256:5f067ccdc4d084d5bf77b6c853bd0f8402dfc2b4cd1b103d358993ae97fae8e3"
+
+# Ubuntu Live
+pxeboot_ubuntu: false
+pxeboot_ubuntu_category: Operating Systems
+pxeboot_ubuntu_version: "26.04.1"
+pxeboot_ubuntu_url: "https://releases.ubuntu.com/{{ pxeboot_ubuntu_version }}/ubuntu-{{ pxeboot_ubuntu_version }}-desktop-amd64.iso"
+pxeboot_ubuntu_checksum: "sha256:601e30fbf5d97759367c632e2c33630665039b7e2158fd068403da3ccf1bda1f"
+pxeboot_ubuntu_kernel_args: ""
+
+# Ultimate Boot CD. It has no UEFI support. The project publishes through mirrors, so another mirror may be faster.
+pxeboot_ultimatebootcd: false
+pxeboot_ultimatebootcd_category: Troubleshooting
+pxeboot_ultimatebootcd_version: "5.3.9"
+pxeboot_ultimatebootcd_url: "http://mirror.koddos.net/ubcd/ubcd{{ pxeboot_ultimatebootcd_version | replace('.', '') }}.iso"
+pxeboot_ultimatebootcd_checksum: "sha256:054c6d41cfe169de8ca93a084612793ecdacb401fb827b174d155966289f6f1b"

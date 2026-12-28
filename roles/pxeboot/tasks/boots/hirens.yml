@@ -1,0 +1,117 @@
+---
+- name: "ALL | Ensure the directory for Hiren's BootCD PE exists"
+  ansible.builtin.file:
+    path: "{{ pxeboot_hirens_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  register: pxeboot_hirens_directory
+  become: true
+
+- name: "ALL | Provide Hiren's BootCD PE"
+  # A dry run cannot download into a directory that it only would have created.
+  when: not (ansible_check_mode and pxeboot_hirens_directory is changed)
+  block:
+    - name: "ALL | Download Hiren's BootCD PE"
+      ansible.builtin.get_url:
+        url: "{{ pxeboot_hirens_url }}"
+        dest: "{{ pxeboot_hirens_dir }}/hirens.iso"
+        checksum: "{{ pxeboot_hirens_checksum }}"
+        tmp_dest: "{{ pxeboot_hirens_dir }}"
+        timeout: 60
+        owner: root
+        group: root
+        mode: "0644"
+      register: pxeboot_hirens_iso
+      until: pxeboot_hirens_iso is succeeded
+      retries: 3
+      delay: 10
+      become: true
+
+    - name: "ALL | Download wimboot"
+      ansible.builtin.get_url:
+        url: "{{ pxeboot_wimboot_url }}"
+        dest: "{{ pxeboot_hirens_dir }}/wimboot"
+        checksum: "{{ pxeboot_wimboot_checksum }}"
+        owner: root
+        group: root
+        mode: "0644"
+      register: pxeboot_wimboot
+      until: pxeboot_wimboot is succeeded
+      retries: 3
+      delay: 10
+      become: true
+
+    - name: "ALL | Ensure the medium of Hiren's BootCD PE is mounted"
+      ansible.posix.mount:
+        src: "{{ pxeboot_hirens_dir }}/hirens.iso"
+        path: "{{ pxeboot_hirens_dir }}/media"
+        fstype: udf
+        opts: >-
+          loop,ro,nofail{{ ',context=system_u:object_r:public_content_t:s0'
+          if ansible_facts['selinux']['status'] | default('disabled') == 'enabled' else '' }}
+        state: mounted
+      become: true
+
+    - name: "ALL | Ensure the start script and its settings exist"
+      ansible.builtin.template:
+        src: "{{ item.src }}"
+        dest: "{{ pxeboot_hirens_dir }}/{{ item.dest }}"
+        newline_sequence: "\r\n"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - src: hirens-winpeshl.ini.j2
+          dest: winpeshl.ini
+        - src: hirens-start.cmd.j2
+          dest: pxeboot.cmd
+      loop_control:
+        label: "{{ item.dest }}"
+      register: pxeboot_hirens_scripts
+      become: true
+
+    - name: "ALL | Read the start script inside boot.wim"
+      # No module reads or changes Windows images.
+      ansible.builtin.command:
+        argv:
+          - wimextract
+          - "{{ pxeboot_hirens_dir }}/boot.wim"
+          - "1"
+          - /Windows/System32/pxeboot.cmd
+          - --to-stdout
+      register: pxeboot_hirens_embedded
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      become: true
+
+    - name: "ALL | Build boot.wim with the start script"
+      when: >-
+        pxeboot_hirens_embedded.rc != 0
+        or pxeboot_hirens_embedded.stdout_lines | map('trim') | list
+           != (lookup('ansible.builtin.template', 'hirens-start.cmd.j2') | trim).splitlines() | map('trim') | list
+      become: true
+      block:
+        - name: "ALL | Copy boot.wim from the medium"
+          ansible.builtin.copy:
+            src: "{{ pxeboot_hirens_dir }}/media/sources/boot.wim"
+            dest: "{{ pxeboot_hirens_dir }}/boot.wim"
+            remote_src: true
+            owner: root
+            group: root
+            mode: "0644"
+
+        - name: "ALL | Add the start script to boot.wim"
+          # No module reads or changes Windows images. wimboot could add the files while booting, but 2.9.0 cannot read this
+          # image: https://github.com/ipxe/wimboot/pull/67. Writing the image with wimlib also repairs that.
+          ansible.builtin.command:
+            argv:
+              - wimupdate
+              - "{{ pxeboot_hirens_dir }}/boot.wim"
+              - "1"
+            stdin: |
+              add '{{ pxeboot_hirens_dir }}/winpeshl.ini' /Windows/System32/winpeshl.ini
+              add '{{ pxeboot_hirens_dir }}/pxeboot.cmd' /Windows/System32/pxeboot.cmd
+          changed_when: true

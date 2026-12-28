@@ -1,30 +1,92 @@
 ---
-- name: "ALL | Ensure required variables are set"
-  ansible.builtin.include_tasks: prerequisites.yml
+- name: "ALL | Load the variables of the OS family"
+  ansible.builtin.include_vars: "{{ ansible_facts['os_family'] }}.yml"
+  when: ansible_facts['os_family'] in ['Debian', 'RedHat']
+  tags: always
+
+- name: "ALL | Validate the platform and the variables"
+  ansible.builtin.import_tasks: validate.yml
+  tags: always
+
+- name: "ALL | Look up the installed services for the dry run"
+  ansible.builtin.service_facts:
+  become: true
+  when: ansible_check_mode
+  tags: always
+
+- name: "ALL | Install the prerequisites"
+  ansible.builtin.import_tasks: prerequisites.yml
   tags: prerequisites
 
-- name: "ALL | Install the PXE boot server packages and stage the bootloader"
-  ansible.builtin.include_tasks: "install-{{ ansible_facts['os_family'] }}.yml"
-  tags: install
+- name: "ALL | Report that the dry run ends here"
+  ansible.builtin.debug:
+    msg: >-
+      dnsmasq is not installed yet. Everything after the packages depends on them, so this dry run shows no further
+      changes.
+  when: pxeboot_dry_run_without_packages
+  tags: always
 
-- name: "ALL | Fetch and stage the Memtest86+ boot images"
-  ansible.builtin.include_tasks: memtest.yml
-  tags: memtest
+- name: "ALL | Set up the bootloaders and the HTTP server"
+  ansible.builtin.import_tasks: pxe.yml
+  when: not pxeboot_dry_run_without_packages
+  tags: pxe
 
-- name: "ALL | Configure and start dnsmasq (proxy-DHCP + TFTP)"
-  ansible.builtin.include_tasks: dnsmasq.yml
-  tags: dnsmasq
+- name: "ALL | Set up the selected DHCP mode"
+  ansible.builtin.import_tasks: dhcp.yml
+  when: not pxeboot_dry_run_without_packages
+  tags: dhcp
 
-- name: "ALL | Serve the TFTP root over HTTP for fast installer-tree downloads"
-  ansible.builtin.include_tasks: http.yml
-  tags: http
-  when: pxeboot_http_enabled | bool
+- name: "ALL | Set up TFTP"
+  ansible.builtin.import_tasks: tftp.yml
+  when: not pxeboot_dry_run_without_packages
+  tags:
+    - pxe
+    - dhcp
 
-- name: "ALL | Open the firewall for PXE/TFTP/HTTP traffic"
-  ansible.builtin.include_tasks: firewall.yml
-  tags: firewall
-  when: pxeboot_firewall_enabled | bool
+- name: "ALL | Provide the enabled boot images"
+  ansible.builtin.include_tasks:
+    file: "boots/{{ pxeboot_image.id }}.yml"
+    apply:
+      tags:
+        - boots
+        - "{{ pxeboot_image.id }}"
+  loop: "{{ pxeboot_images_enabled }}"
+  loop_control:
+    loop_var: pxeboot_image
+    label: "{{ pxeboot_image.label }}"
+  when: not pxeboot_dry_run_without_packages
+  tags:
+    - boots
+    - memtest
+    - hirens
+    - ubuntu
+    - ultimatebootcd
 
-- name: "ALL | Print the PXE boot server report"
-  ansible.builtin.include_tasks: report.yml
+- name: "ALL | Set up the share for the programs of Hiren's BootCD PE"
+  ansible.builtin.import_tasks: share.yml
+  when: not pxeboot_dry_run_without_packages
+  tags:
+    - boots
+    - hirens
+
+- name: "ALL | Generate the boot menu"
+  ansible.builtin.import_tasks: menu.yml
+  when: not pxeboot_dry_run_without_packages
+  tags:
+    - pxe
+    - boots
+    - menu
+    - memtest
+    - hirens
+    - ubuntu
+    - ultimatebootcd
+
+- name: "ALL | Verify that the server offers what is enabled"
+  ansible.builtin.import_tasks: verify.yml
+  when: not pxeboot_dry_run_without_packages
+  tags: verify
+
+- name: "ALL | Report the configuration"
+  ansible.builtin.import_tasks: report.yml
+  when: not pxeboot_dry_run_without_packages
   tags: report

@@ -1,0 +1,50 @@
+---
+- name: "ALL | Ensure the directories for Memtest86+ exist"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ pxeboot_download_dir }}/memtest-{{ pxeboot_memtest_version }}"
+    - "{{ pxeboot_memtest_dir }}"
+  register: pxeboot_memtest_directory
+  become: true
+
+- name: "ALL | Provide Memtest86+"
+  # A dry run cannot download into a directory that it only would have created.
+  when: not (ansible_check_mode and pxeboot_memtest_directory is changed)
+  block:
+    - name: "ALL | Download Memtest86+"
+      ansible.builtin.get_url:
+        url: "{{ pxeboot_memtest_url }}"
+        dest: "{{ pxeboot_download_dir }}/memtest-{{ pxeboot_memtest_version }}.zip"
+        checksum: "{{ pxeboot_memtest_checksum }}"
+        owner: root
+        group: root
+        mode: "0644"
+      register: pxeboot_memtest_archive
+      until: pxeboot_memtest_archive is succeeded
+      retries: 3
+      delay: 10
+      become: true
+
+    - name: "ALL | Unpack Memtest86+"
+      ansible.builtin.unarchive:
+        src: "{{ pxeboot_download_dir }}/memtest-{{ pxeboot_memtest_version }}.zip"
+        dest: "{{ pxeboot_download_dir }}/memtest-{{ pxeboot_memtest_version }}"
+        remote_src: true
+        creates: "{{ pxeboot_download_dir }}/memtest-{{ pxeboot_memtest_version }}/{{ pxeboot_memtest_binary }}"
+      become: true
+
+    - name: "ALL | Ensure the boot images hold Memtest86+"
+      # One file for both firmware types: it is a Linux kernel and an EFI program at the same time.
+      ansible.builtin.copy:
+        src: "{{ pxeboot_download_dir }}/memtest-{{ pxeboot_memtest_version }}/{{ pxeboot_memtest_binary }}"
+        dest: "{{ pxeboot_memtest_dir }}/memtest"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+      become: true

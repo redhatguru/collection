@@ -1,0 +1,7 @@
+---
+- name: "ALL | Provide the bootloaders"
+  ansible.builtin.import_tasks: bootloader.yml
+
+- name: "ALL | Set up the HTTP server"
+  ansible.builtin.import_tasks: http.yml
+  when: pxeboot_http_enabled | bool

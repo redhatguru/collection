@@ -1,0 +1,214 @@
+---
+argument_specs:
+  main:
+    short_description: Set up a PXE boot server
+    description:
+      - Sets up TFTP, HTTP, iPXE and optionally DHCP, and offers the enabled boot images in one menu.
+    options:
+      pxeboot_interface:
+        type: str
+        description: Network interface that faces the PXE clients. Defaults to the interface of the default route.
+      pxeboot_server_ip:
+        type: str
+        description: IPv4 address of this host that the PXE clients can reach. Defaults to the address of pxeboot_interface.
+      pxeboot_tftp_root:
+        type: path
+        default: /var/lib/tftpboot
+        description: Directory that is served over TFTP.
+      pxeboot_http_root:
+        type: path
+        description: Directory that is served over HTTP. The boot images are in its subdirectory images.
+      pxeboot_download_dir:
+        type: path
+        default: /var/cache/pxeboot
+        description: Directory that keeps the downloaded archives of iPXE and Memtest86+.
+      pxeboot_http_enabled:
+        type: bool
+        default: true
+        description: Serve the boot images over HTTP with nginx. Every image but Memtest86+ needs it.
+      pxeboot_http_port:
+        type: int
+        default: 80
+        description: Port of the HTTP server.
+      pxeboot_firewall_enabled:
+        type: bool
+        default: true
+        description: Open the ports in ufw or firewalld.
+      pxeboot_bios_enabled:
+        type: bool
+        default: true
+        description: Support clients with legacy BIOS firmware.
+      pxeboot_uefi_enabled:
+        type: bool
+        default: true
+        description: Support clients with 64-bit UEFI firmware.
+      pxeboot_uefi_bootfile:
+        type: str
+        choices:
+          - snponly.efi
+          - ipxe.efi
+        default: snponly.efi
+        description: iPXE build for UEFI clients. snponly.efi uses the network driver of the firmware, ipxe.efi brings
+          its own.
+      pxeboot_ipxe_version:
+        type: str
+        default: 2.0.0
+        description: iPXE release. Change the two checksums along with it.
+      pxeboot_ipxe_url:
+        type: str
+        description: Location that holds ipxe.iso and ipxeboot.tar.gz.
+      pxeboot_ipxe_archive_checksum:
+        type: str
+        default: sha256:01a526d4cc791fc30362259c609d6c506cc64a7bdff51b9a5eb788354e17eee1
+        description: Checksum of ipxeboot.tar.gz.
+      pxeboot_ipxe_iso_checksum:
+        type: str
+        default: sha256:c5320fdb63d05b63aa9b42f7ff3184f2dccb7c9ed2545fbf3f1a2f2ba130a563
+        description: Checksum of ipxe.iso.
+      pxeboot_menu_title:
+        type: str
+        default: PXE Boot Menu
+        description: Title of the boot menu.
+      pxeboot_menu_timeout:
+        type: int
+        default: 30
+        description: Seconds before the default entry starts. 0 waits for a choice.
+      pxeboot_menu_default:
+        type: str
+        choices:
+          - local
+          - memtest
+          - hirens
+          - ubuntu
+          - ultimatebootcd
+        default: local
+        description: Default menu entry, local or an enabled image.
+      pxeboot_dhcp:
+        type: bool
+        default: false
+        description: Run a DHCP server on this host that hands out addresses and boot options.
+      pxeboot_dhcp_range_start:
+        type: str
+        description: First address to hand out. Required with pxeboot_dhcp.
+      pxeboot_dhcp_range_end:
+        type: str
+        description: Last address to hand out. Required with pxeboot_dhcp.
+      pxeboot_dhcp_netmask:
+        type: str
+        description: Netmask of the range. Defaults to the netmask of pxeboot_interface.
+      pxeboot_dhcp_lease_time:
+        type: str
+        default: 12h
+        description: Lease time in the notation of dnsmasq.
+      pxeboot_dhcp_router:
+        type: str
+        description: Default gateway for the clients. Empty hands out none.
+      pxeboot_dhcp_dns_servers:
+        type: list
+        elements: str
+        default: []
+        description: DNS servers for the clients.
+      pxeboot_dhcp_domain:
+        type: str
+        description: Domain name for the clients.
+      pxeboot_dhcp_proxy_enabled:
+        type: bool
+        default: false
+        description: Add the boot options to the answers of another DHCP server with proxy-DHCP. Excludes pxeboot_dhcp.
+      pxeboot_dhcp_proxy_address:
+        type: str
+        description: Address in the subnet of the PXE clients. Defaults to the network of pxeboot_interface.
+      pxeboot_memtest:
+        type: bool
+        default: false
+        description: Offer Memtest86+.
+      pxeboot_memtest_category:
+        type: str
+        default: Troubleshooting
+        description: Submenu for Memtest86+. Empty puts it in the main menu.
+      pxeboot_memtest_version:
+        type: str
+        default: '9.10'
+        description: Release of Memtest86+. Change the checksum along with it.
+      pxeboot_memtest_url:
+        type: str
+        description: Download location of Memtest86+.
+      pxeboot_memtest_checksum:
+        type: str
+        default: sha256:a82fbb992639190fa489bf20b2aff79193616fa5ac4637efdc293f7d759f2a93
+        description: Checksum of the download of Memtest86+.
+      pxeboot_hirens:
+        type: bool
+        default: false
+        description: Offer Hiren's BootCD PE. Not possible on a server with release 10 of the RedHat family.
+      pxeboot_hirens_category:
+        type: str
+        default: Troubleshooting
+        description: Submenu for Hiren's BootCD PE. Empty puts it in the main menu.
+      pxeboot_hirens_version:
+        type: str
+        default: 2.0.2
+        description: Release of Hiren's BootCD PE. Change the checksum along with it.
+      pxeboot_hirens_url:
+        type: str
+        description: Download location of Hiren's BootCD PE.
+      pxeboot_hirens_checksum:
+        type: str
+        default: sha256:8a0544f36b834247ebdae2713ee002381cb37ab3c4892b4e3b9c09206e04a337
+        description: Checksum of the download of Hiren's BootCD PE.
+      pxeboot_epel_enabled:
+        type: bool
+        default: true
+        description: Install epel-release on the RedHat family for wimlib. Only used with pxeboot_hirens.
+      pxeboot_wimboot_version:
+        type: str
+        default: 2.9.0
+        description: Release of wimboot. Change the checksum along with it.
+      pxeboot_wimboot_url:
+        type: str
+        description: Download location of wimboot.
+      pxeboot_wimboot_checksum:
+        type: str
+        default: sha256:5f067ccdc4d084d5bf77b6c853bd0f8402dfc2b4cd1b103d358993ae97fae8e3
+        description: Checksum of the download of wimboot.
+      pxeboot_ubuntu:
+        type: bool
+        default: false
+        description: Offer Ubuntu Live.
+      pxeboot_ubuntu_category:
+        type: str
+        default: Operating Systems
+        description: Submenu for Ubuntu Live. Empty puts it in the main menu.
+      pxeboot_ubuntu_version:
+        type: str
+        default: 26.04.1
+        description: Release of Ubuntu Live. Change the checksum along with it.
+      pxeboot_ubuntu_url:
+        type: str
+        description: Download location of Ubuntu Live.
+      pxeboot_ubuntu_checksum:
+        type: str
+        default: sha256:601e30fbf5d97759367c632e2c33630665039b7e2158fd068403da3ccf1bda1f
+        description: Checksum of the download of Ubuntu Live.
+      pxeboot_ubuntu_kernel_args:
+        type: str
+        description: Extra kernel arguments for Ubuntu Live.
+      pxeboot_ultimatebootcd:
+        type: bool
+        default: false
+        description: Offer Ultimate Boot CD, to BIOS clients only.
+      pxeboot_ultimatebootcd_category:
+        type: str
+        default: Troubleshooting
+        description: Submenu for Ultimate Boot CD. Empty puts it in the main menu.
+      pxeboot_ultimatebootcd_version:
+        type: str
+        default: 5.3.9
+        description: Release of Ultimate Boot CD. Change the checksum along with it.
+      pxeboot_ultimatebootcd_url:
+        type: str
+        description: Download location of Ultimate Boot CD.
+      pxeboot_ultimatebootcd_checksum:
+        type: str
+        default: sha256:054c6d41cfe169de8ca93a084612793ecdacb401fb827b174d155966289f6f1b
+        description: Checksum of the download of Ultimate Boot CD.

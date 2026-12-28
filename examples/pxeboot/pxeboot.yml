@@ -1,19 +1,29 @@
 ---
-# Example playbook for the pxeboot role.
+# Example playbook for the pxeboot role: every boot image, with the DHCP server that the network already has.
 #
 # Inventory:
 #   [pxe_server]
 #   pxe-server-01
-- name: Deploy a PXE boot server
+#
+# The report at the end of the run lists the options to set on the DHCP server.
+- name: Deploy a PXE boot server next to an existing DHCP server
   hosts: pxe_server
-  become: true
-  vars:
-    # An address within the subnet PXE clients boot from (proxy-DHCP
-    # mode — no leases are handed out, so this can run alongside an
-    # existing DHCP server).
-    pxeboot_dhcp_proxy_address: "10.0.0.50"
-
   tasks:
-    - name: PXE boot server
+    - name: Set up the PXE boot server
       ansible.builtin.include_role:
         name: redhatguru.general.pxeboot
+      vars:
+        pxeboot_dhcp: false
+
+        # Images with the same category share a submenu
+        pxeboot_ubuntu: true
+        pxeboot_ubuntu_category: Operating Systems
+
+        pxeboot_memtest: true
+        pxeboot_memtest_category: Troubleshooting
+
+        pxeboot_hirens: true
+        pxeboot_hirens_category: Troubleshooting
+
+        pxeboot_ultimatebootcd: true
+        pxeboot_ultimatebootcd_category: Troubleshooting

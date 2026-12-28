@@ -108,3 +108,35 @@ releases:
         - >-
           postgresql - Prefer the PGDG repository on RHEL, so that EL10's own postgresql18 packages are not installed
           instead.
+  3.0.0:
+    release_date: '2026-12-28'
+    changes:
+      release_summary: >-
+        The pxeboot role is rebuilt. It offers one boot menu to BIOS and UEFI
+        clients, with Memtest86+, Hiren's BootCD PE, Ubuntu Live and Ultimate
+        Boot CD to switch on and off, and works with an external DHCP server,
+        as proxy-DHCP or as the DHCP server itself.
+      breaking_changes:
+        - pxeboot - Memtest86+ is off by default. Set pxeboot_memtest to true to keep it.
+        - pxeboot - Proxy-DHCP is off by default. Set pxeboot_dhcp_proxy_enabled to true to keep it.
+        - >-
+          pxeboot - The bootfile for UEFI clients is snponly.efi instead of the EFI program of Memtest86+. Change
+          option 67 on an external DHCP server.
+        - >-
+          pxeboot - The menu is generated from the enabled images. Entries added by hand to pxelinux.cfg/default are
+          overwritten.
+      major_changes:
+        - pxeboot - One iPXE menu for BIOS and UEFI clients. UEFI clients had no menu before.
+        - pxeboot - Add Hiren's BootCD PE, Ubuntu Live and Ultimate Boot CD, each with its own switch, version, location and checksum.
+        - pxeboot - Group the images in submenus of your choice, with a category per image.
+        - pxeboot - Add pxeboot_dhcp, which makes the server hand out addresses as well.
+      minor_changes:
+        - pxeboot - Support release 10 of the RHEL family, except for Hiren's BootCD PE.
+        - pxeboot - Serve the images over HTTP from a directory and port of your choice.
+        - >-
+          pxeboot - The report lists the state of every component, and the options and examples for ISC DHCP, Kea and
+          Windows when an external DHCP server is used.
+        - pxeboot - Check mode works, and the variables are validated before anything changes.
+      bugfixes:
+        - pxeboot - The report shows the address of pxeboot_interface instead of that of the default route.
+        - pxeboot - Running a part of the role with tags works.

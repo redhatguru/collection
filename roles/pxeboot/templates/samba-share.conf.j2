@@ -1,0 +1,11 @@
+[global]
+   map to guest = Bad User
+
+[{{ pxeboot_hirens_share_name }}]
+   comment = Hiren's BootCD PE {{ pxeboot_hirens_version }}
+   path = {{ pxeboot_hirens_dir }}/media
+   read only = yes
+   guest ok = yes
+   guest only = yes
+{# The files on the medium have no execute bit, and Samba would refuse to start the programs. #}
+   acl allow execute always = yes
