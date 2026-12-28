@@ -1,0 +1,67 @@
+---
+# Every boot image. Downloads about 12 GB per server. Set PXEBOOT_TEST_MIRROR to the URL of a directory that holds the
+# three ISO files under their original names to download them only once.
+dependency:
+  name: galaxy
+driver:
+  name: vagrant
+  parallel: false
+  provider:
+    name: virtualbox
+platforms:
+  - name: pxeboot-images-ubuntu
+    box: bento/ubuntu-24.04
+    memory: 2048
+    cpus: 2
+    interfaces:
+      - network_name: private_network
+        ip: 10.77.10.11
+        virtualbox__intnet: "molecule-pxeboot-images"
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
+  - name: pxeboot-images-rocky
+    box: bento/rockylinux-9
+    memory: 2048
+    cpus: 2
+    interfaces:
+      - network_name: private_network
+        ip: 10.77.10.12
+        virtualbox__intnet: "molecule-pxeboot-images"
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_ROLES_PATH: "../../.."
+  playbooks:
+    prepare: ../resources/prepare.yml
+    converge: ../resources/converge.yml
+    verify: ../resources/verify.yml
+  inventory:
+    host_vars:
+      pxeboot-images-ubuntu:
+        pxeboot_test_ip: 10.77.10.11
+        pxeboot_test_all_images: true
+        pxeboot_test_menu:
+          - {name: Operating Systems, images: [ubuntu]}
+          - {name: Troubleshooting, images: [memtest, hirens, ultimatebootcd]}
+        pxeboot_test_main_menu: []
+      pxeboot-images-rocky:
+        pxeboot_test_ip: 10.77.10.12
+        pxeboot_test_all_images: true
+        pxeboot_test_menu:
+          - {name: Operating Systems, images: [ubuntu]}
+          - {name: Troubleshooting, images: [memtest, hirens, ultimatebootcd]}
+        pxeboot_test_main_menu: []
+verifier:
+  name: ansible
+ansible:
+  cfg:
+    ssh_connection:
+      retries: 5
+    defaults:
+      timeout: 30

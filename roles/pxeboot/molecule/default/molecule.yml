@@ -1,4 +1,6 @@
 ---
+# The servers share an internal network, so that their DHCP answers never reach the network of this computer. Each has
+# another configuration. pxeboot-ubuntu2604 also acts as the client that asks the others for addresses and files.
 dependency:
   name: galaxy
 driver:
@@ -7,24 +9,50 @@ driver:
   provider:
     name: virtualbox
 platforms:
-  - name: ubuntu2404
+  - name: pxeboot-ubuntu2404
     box: bento/ubuntu-24.04
     memory: 1024
-    cpus: 1
+    cpus: 2
     interfaces:
       - network_name: private_network
-        ip: 192.168.56.11
+        ip: 10.77.9.11
+        virtualbox__intnet: "molecule-pxeboot"
     instance_raw_config_args:
       - "vm.boot_timeout = 600"
     config_options:
       ssh.insert_key: false
-  - name: rockylinux9
-    box: bento/rockylinux-9
+  - name: pxeboot-ubuntu2604
+    box: bento/ubuntu-26.04
     memory: 1024
-    cpus: 1
+    cpus: 2
     interfaces:
       - network_name: private_network
-        ip: 192.168.63.111
+        ip: 10.77.9.12
+        virtualbox__intnet: "molecule-pxeboot"
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
+  - name: pxeboot-rocky9
+    box: bento/rockylinux-9
+    memory: 1024
+    cpus: 2
+    interfaces:
+      - network_name: private_network
+        ip: 10.77.9.13
+        virtualbox__intnet: "molecule-pxeboot"
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
+  - name: pxeboot-rocky10
+    box: bento/rockylinux-10
+    memory: 1024
+    cpus: 2
+    interfaces:
+      - network_name: private_network
+        ip: 10.77.9.14
+        virtualbox__intnet: "molecule-pxeboot"
     instance_raw_config_args:
       - "vm.boot_timeout = 600"
     config_options:
@@ -34,13 +62,49 @@ provisioner:
   env:
     ANSIBLE_ROLES_PATH: "../../.."
   playbooks:
-    prepare: prepare.yml
+    prepare: ../resources/prepare.yml
+    converge: ../resources/converge.yml
+    verify: ../resources/verify.yml
   inventory:
     host_vars:
-      ubuntu2404:
-        pxeboot_test_subnet_prefix: "192.168.56"
-      rockylinux9:
-        pxeboot_test_subnet_prefix: "192.168.63"
+      pxeboot-ubuntu2404:
+        pxeboot_test_ip: 10.77.9.11
+        pxeboot_test_menu:
+          - {name: Operating Systems, images: []}
+          - {name: Troubleshooting, images: [memtest]}
+        pxeboot_test_main_menu: []
+        pxeboot_memtest: true
+        pxeboot_dhcp: true
+        pxeboot_dhcp_range_start: 10.77.9.100
+        pxeboot_dhcp_range_end: 10.77.9.150
+        pxeboot_dhcp_router: 10.77.9.1
+        pxeboot_dhcp_dns_servers: [10.77.9.2, 10.77.9.3]
+      pxeboot-ubuntu2604:
+        # Only the bootloader and the menu, for BIOS
+        pxeboot_test_ip: 10.77.9.12
+        pxeboot_uefi_enabled: false
+      pxeboot-rocky9:
+        # Memtest86+ is in no category
+        pxeboot_test_ip: 10.77.9.13
+        pxeboot_memtest_category: ""
+        pxeboot_test_menu:
+          - {name: Troubleshooting, images: []}
+        pxeboot_test_main_menu: [memtest]
+        pxeboot_memtest: true
+        pxeboot_dhcp_proxy_enabled: true
+      pxeboot-rocky10:
+        # Only UEFI, with a separate HTTP root and another port
+        pxeboot_test_ip: 10.77.9.14
+        pxeboot_menu_default: memtest
+        pxeboot_memtest_category: Memory tests
+        pxeboot_test_menu:
+          - {name: Memory tests, images: [memtest]}
+        pxeboot_test_main_menu: []
+        pxeboot_memtest: true
+        pxeboot_bios_enabled: false
+        pxeboot_uefi_bootfile: ipxe.efi
+        pxeboot_http_root: /srv/pxeboot
+        pxeboot_http_port: 8080
 verifier:
   name: ansible
 ansible:

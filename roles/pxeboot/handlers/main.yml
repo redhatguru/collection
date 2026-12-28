@@ -3,12 +3,19 @@
   ansible.builtin.systemd:
     name: dnsmasq
     state: restarted
-    enabled: true
   become: true
+  when: not ansible_check_mode
 
 - name: "ALL | Restart nginx"
   ansible.builtin.systemd:
     name: nginx
     state: restarted
-    enabled: true
   become: true
+  when: not ansible_check_mode
+
+- name: "ALL | Restart Samba"
+  ansible.builtin.systemd:
+    name: "{{ pxeboot_samba_service }}"
+    state: restarted
+  become: true
+  when: not ansible_check_mode

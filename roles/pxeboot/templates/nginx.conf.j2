@@ -1,14 +1,9 @@
 # {{ ansible_managed }}
 #
-# Serves pxeboot_tftp_root over HTTP too, so kickstart/preseed installs
-# can pull install trees over one TCP connection instead of TFTP's slow,
-# ack-per-block transfers. Replaces the distribution's stock nginx.conf
-# entirely so this role doesn't have to reconcile its own default server
-# with the vendor one (RHEL's lives inline in nginx.conf, Debian's is a
-# separate sites-enabled/default) — this is the only server block nginx
-# runs.
+# Replaces the nginx.conf of the distribution, so that this is the only server
+# nginx runs. RHEL and Debian ship their default server in different places.
 
-user {{ 'nginx' if ansible_facts['os_family'] == 'RedHat' else 'www-data' }};
+user {{ pxeboot_nginx_user }};
 worker_processes auto;
 pid /run/nginx.pid;
 
@@ -26,7 +21,7 @@ http {
     server {
         listen {{ pxeboot_http_port }} default_server;
         server_name _;
-        root {{ pxeboot_tftp_root }};
+        root {{ pxeboot_http_root }};
         autoindex on;
     }
 }

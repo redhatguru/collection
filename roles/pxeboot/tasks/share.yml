@@ -1,0 +1,27 @@
+---
+- name: "ALL | Look up the Samba configuration"
+  ansible.builtin.stat:
+    path: /etc/samba/smb.conf
+  register: pxeboot_samba_configuration
+  become: true
+
+- name: "ALL | Ensure Samba shares the medium of Hiren's BootCD PE only while it is enabled"
+  ansible.builtin.blockinfile:
+    path: /etc/samba/smb.conf
+    marker: "# {mark} ANSIBLE MANAGED BLOCK redhatguru.general.pxeboot"
+    block: "{{ lookup('ansible.builtin.template', 'samba-share.conf.j2') }}"
+    state: "{{ 'present' if pxeboot_hirens | bool else 'absent' }}"
+    validate: "testparm -s %s"
+  become: true
+  when: pxeboot_samba_configuration.stat.exists
+  notify: "ALL | Restart Samba"
+
+- name: "ALL | Ensure Samba is enabled and running"
+  ansible.builtin.systemd:
+    name: "{{ pxeboot_samba_service }}"
+    state: started
+    enabled: true
+  become: true
+  when:
+    - pxeboot_hirens | bool
+    - pxeboot_samba_configuration.stat.exists

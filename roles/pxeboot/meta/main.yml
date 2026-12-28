@@ -4,27 +4,25 @@ galaxy_info:
   namespace: redhatguru
   author: redhatguru
   description: >-
-    Sets up a PXE network boot server (proxy-DHCP + TFTP, via dnsmasq)
-    with a Memtest86+ boot menu entry for BIOS and UEFI clients, and an
-    HTTP mirror (nginx) of the same tree for fast installer downloads.
+    Sets up a PXE server with one iPXE menu for BIOS and UEFI clients, optional DHCP, and optional boot images:
+    Memtest86+, Hiren's BootCD PE, Ubuntu Live and Ultimate Boot CD.
   license: GPL-2.0-or-later
   min_ansible_version: "2.15"
   platforms:
     - name: Ubuntu
       versions:
         - noble
-        - jammy
     - name: EL
       versions:
         - "9"
+        - "10"
   galaxy_tags:
     - pxe
+    - ipxe
     - tftp
     - dhcp
     - dnsmasq
     - memtest
     - networking
-    - http
-    - nginx
 
 dependencies: []

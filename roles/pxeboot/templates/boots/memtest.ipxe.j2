@@ -1,0 +1,3 @@
+imgfree
+kernel {{ pxeboot_image_url }}/memtest/{{ pxeboot_memtest_version }}/memtest || goto failed
+boot || goto failed

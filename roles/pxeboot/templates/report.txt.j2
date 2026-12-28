@@ -1,0 +1,135 @@
+{% set mode_text = {
+  'internal': 'internal - this host hands out addresses and boot options',
+  'proxy': 'external, with proxy-DHCP on this host for the boot options',
+  'external': 'external - set the options below on the DHCP server of the network'} %}
+{% set firmware = (['Legacy BIOS'] if pxeboot_bios_enabled | bool else []) + (['UEFI x86-64 (Secure Boot off)'] if pxeboot_uefi_enabled | bool else []) %}
+PXE BOOT SERVER REPORT
+======================
+
+General
+-------
+Distribution      : {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}
+Server address    : {{ pxeboot_server_ip }} ({{ pxeboot_interface }})
+TFTP root         : {{ pxeboot_tftp_root }}
+HTTP root         : {{ pxeboot_http_root ~ ' (port ' ~ pxeboot_http_port ~ ')' if pxeboot_http_enabled | bool else 'not applicable, HTTP is disabled' }}
+Bootloader        : iPXE {{ pxeboot_ipxe_version }}{{ ', started by PXELINUX on BIOS' if pxeboot_bios_enabled | bool else '' }}
+Firmware          : {{ firmware | join(', ') }}
+DHCP              : {{ mode_text[pxeboot_dhcp_mode] }}
+
+Components
+----------
+{{ '%-22s' | format('PXE Boot') }}: enabled and installed
+{{ '%-22s' | format('DHCP server') }}: {{ 'enabled and installed' if pxeboot_dhcp_mode == 'internal' else 'disabled' }}
+{{ '%-22s' | format('Proxy-DHCP') }}: {{ {'internal': 'not applicable, this host is the DHCP server', 'proxy': 'enabled and installed', 'external': 'disabled'}[pxeboot_dhcp_mode] }}
+{% for image in pxeboot_images %}
+{{ '%-22s' | format(image.label) }}: {{
+  'enabled and installed, version ' ~ image.version ~ (' (BIOS only)' if 'uefi' not in image.firmware else '') if image.enabled
+  else 'not applicable, needs BIOS support' if 'uefi' not in image.firmware and not pxeboot_bios_enabled | bool
+  else 'disabled' }}
+{% endfor %}
+
+Boot menu
+---------
+{% for category in pxeboot_menu %}
+{{ category.name }}
+{% for id in category.images %}
+  - {{ (pxeboot_images | selectattr('id', 'equalto', id) | first).label }}
+{% endfor %}
+{% endfor %}
+{% for image in pxeboot_images_uncategorized %}
+{{ image.label }}
+{% endfor %}
+{% if pxeboot_images_enabled | length == 0 %}
+No images are enabled.
+{% endif %}
+Default           : {{ pxeboot_menu_default }}{{ ', after ' ~ pxeboot_menu_timeout ~ ' seconds' if pxeboot_menu_timeout | int > 0 else '' }}
+
+{% if pxeboot_dhcp_mode == 'internal' %}
+External DHCP
+-------------
+Not applicable. This host hands out {{ pxeboot_dhcp_range_start }} - {{ pxeboot_dhcp_range_end }}.
+Make sure that no other DHCP server is active on this network.
+{% elif pxeboot_dhcp_mode == 'proxy' %}
+External DHCP
+-------------
+The DHCP server of the network hands out the addresses and needs no change.
+Remove options 66 and 67 there if they are set: they conflict with this host.
+{% else %}
+External DHCP
+-------------
+Set these options on the DHCP server of the network:
+
+  Next server (siaddr)            : {{ pxeboot_server_ip }}
+  Option 66, TFTP server name     : {{ pxeboot_server_ip }}
+{% if pxeboot_bios_enabled | bool %}
+  Option 67, bootfile for BIOS    : {{ pxeboot_bios_bootfile }}
+{% endif %}
+{% if pxeboot_uefi_enabled | bool %}
+  Option 67, bootfile for UEFI    : {{ pxeboot_uefi_bootfile }}
+{% endif %}
+  Option 60, vendor class         : leave it unset
+
+{% if firmware | length == 2 %}
+BIOS and UEFI clients cannot start each other's bootfile. The client tells which one
+it is in option 93: 0 for BIOS, 7 or 9 for 64-bit UEFI. A DHCP server that can send
+only one bootfile, such as many routers, serves only one of the two. Use proxy-DHCP
+(pxeboot_dhcp_proxy_enabled) in that case.
+{% elif pxeboot_bios_enabled | bool %}
+Only BIOS clients are supported. UEFI clients cannot start {{ pxeboot_bios_bootfile }}.
+{% else %}
+Only UEFI clients are supported. BIOS clients cannot start {{ pxeboot_uefi_bootfile }}.
+{% endif %}
+
+iPXE needs no options of its own. It loads its menu from {{ pxeboot_tftp_root }}/autoexec.ipxe
+over TFTP{{ ', and the images from ' ~ pxeboot_image_url ~ '/' if pxeboot_http_enabled | bool else '' }}.
+Set option 60 to PXEClient only when a DHCP server and a PXE service such as WDS run
+on the same machine, which is not the case here.
+
+ISC DHCP (dhcpd.conf)
+~~~~~~~~~~~~~~~~~~~~~
+  option client-architecture code 93 = unsigned integer 16;
+  next-server {{ pxeboot_server_ip }};
+  option tftp-server-name "{{ pxeboot_server_ip }}";
+{% if firmware | length == 2 %}
+  if option client-architecture = 00:07 or option client-architecture = 00:09 {
+    filename "{{ pxeboot_uefi_bootfile }}";
+  } else {
+    filename "{{ pxeboot_bios_bootfile }}";
+  }
+{% else %}
+  filename "{{ pxeboot_bios_bootfile if pxeboot_bios_enabled | bool else pxeboot_uefi_bootfile }}";
+{% endif %}
+
+Kea DHCP (kea-dhcp4.conf, inside "Dhcp4")
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  "client-classes": [
+{% if pxeboot_bios_enabled | bool %}
+    {
+      "name": "pxe-bios",
+      "test": "option[93].hex == 0x0000",
+      "next-server": "{{ pxeboot_server_ip }}",
+      "boot-file-name": "{{ pxeboot_bios_bootfile }}"
+    }{{ ',' if pxeboot_uefi_enabled | bool else '' }}
+{% endif %}
+{% if pxeboot_uefi_enabled | bool %}
+    {
+      "name": "pxe-uefi",
+      "test": "option[93].hex == 0x0007 or option[93].hex == 0x0009",
+      "next-server": "{{ pxeboot_server_ip }}",
+      "boot-file-name": "{{ pxeboot_uefi_bootfile }}"
+    }
+{% endif %}
+  ]
+
+Windows DHCP (PowerShell, replace the scope)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  $scope = "SCOPE_ID"
+{% for arch in ([{'name': 'PXE BIOS', 'code': '00000', 'file': pxeboot_bios_bootfile}] if pxeboot_bios_enabled | bool else [])
+   + ([{'name': 'PXE UEFI', 'code': '00007', 'file': pxeboot_uefi_bootfile},
+       {'name': 'PXE UEFI 9', 'code': '00009', 'file': pxeboot_uefi_bootfile}] if pxeboot_uefi_enabled | bool else []) %}
+  Add-DhcpServerv4Class -Name "{{ arch.name }}" -Type Vendor -Data "PXEClient:Arch:{{ arch.code }}"
+  Add-DhcpServerv4Policy -ScopeId $scope -Name "{{ arch.name }}" -Condition OR -VendorClass EQ,"{{ arch.name }}*"
+  Set-DhcpServerv4OptionValue -ScopeId $scope -PolicyName "{{ arch.name }}" -OptionId 66 -Value "{{ pxeboot_server_ip }}"
+  Set-DhcpServerv4OptionValue -ScopeId $scope -PolicyName "{{ arch.name }}" -OptionId 67 -Value "{{ arch.file }}"
+{% endfor %}
+{% endif %}

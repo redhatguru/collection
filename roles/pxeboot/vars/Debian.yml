@@ -1,0 +1,9 @@
+---
+pxeboot_bios_packages:
+  - pxelinux
+  - syslinux-common
+pxeboot_bios_files:
+  - /usr/lib/PXELINUX/pxelinux.0
+  - /usr/lib/syslinux/modules/bios/ldlinux.c32
+pxeboot_nginx_user: www-data
+pxeboot_samba_service: smbd

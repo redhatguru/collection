@@ -1,0 +1,30 @@
+---
+- name: "ALL | Ensure the directory for Ultimate Boot CD exists"
+  ansible.builtin.file:
+    path: "{{ pxeboot_ultimatebootcd_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  register: pxeboot_ultimatebootcd_directory
+  become: true
+
+- name: "ALL | Provide Ultimate Boot CD"
+  # A dry run cannot download into a directory that it only would have created.
+  when: not (ansible_check_mode and pxeboot_ultimatebootcd_directory is changed)
+  block:
+    - name: "ALL | Download Ultimate Boot CD"
+      ansible.builtin.get_url:
+        url: "{{ pxeboot_ultimatebootcd_url }}"
+        dest: "{{ pxeboot_ultimatebootcd_dir }}/ubcd.iso"
+        checksum: "{{ pxeboot_ultimatebootcd_checksum }}"
+        tmp_dest: "{{ pxeboot_ultimatebootcd_dir }}"
+        timeout: 60
+        owner: root
+        group: root
+        mode: "0644"
+      register: pxeboot_ultimatebootcd_iso
+      until: pxeboot_ultimatebootcd_iso is succeeded
+      retries: 3
+      delay: 10
+      become: true

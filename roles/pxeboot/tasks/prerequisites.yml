@@ -1,12 +1,93 @@
 ---
-- name: "ALL | Ensure pxeboot_dhcp_proxy_address is set when the DHCP proxy is enabled"
-  ansible.builtin.assert:
-    that:
-      - pxeboot_dhcp_proxy_address | length > 0
-    fail_msg: >-
-      pxeboot_dhcp_proxy_address must be set to an address within the
-      subnet PXE clients boot from — proxy-DHCP mode still needs to know
-      which subnet to answer PXE requests on, even though it never hands
-      out leases itself.
-    quiet: true
-  when: pxeboot_dhcp_proxy_enabled | bool
+- name: "DEBIAN | Install the packages and open the firewall"
+  when: ansible_facts['os_family'] == 'Debian'
+  become: true
+  block:
+    - name: "DEBIAN | Ensure the packages for the enabled components are installed"
+      ansible.builtin.apt:
+        name: "{{ pxeboot_packages }}"
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+      vars:
+        pxeboot_packages: >-
+          {{ ['dnsmasq', 'unzip']
+             + (pxeboot_bios_packages if pxeboot_bios_enabled | bool else [])
+             + (['nginx'] if pxeboot_http_enabled | bool else [])
+             + (['samba', 'wimtools'] if pxeboot_hirens | bool else []) }}
+
+    - name: "DEBIAN | Ensure ufw admits the traffic of the PXE clients"
+      community.general.ufw:
+        rule: allow
+        port: "{{ item | split('/') | first }}"
+        proto: "{{ item | split('/') | last }}"
+      loop: "{{ pxeboot_firewall_ports }}"
+      when:
+        - pxeboot_firewall_enabled | bool
+        - not ansible_check_mode or 'ufw.service' in ansible_facts['services'] | default({})
+      tags: firewall
+
+- name: "RHEL | Install the packages and open the firewall"
+  when: ansible_facts['os_family'] == 'RedHat'
+  become: true
+  block:
+    - name: "RHEL | Ensure EPEL is available for wimlib"
+      ansible.builtin.dnf:
+        name: epel-release
+        state: present
+      register: pxeboot_epel
+      when:
+        - pxeboot_hirens | bool
+        - pxeboot_epel_enabled | bool
+
+    - name: "RHEL | Ensure the packages for the enabled components are installed"
+      ansible.builtin.dnf:
+        name: "{{ pxeboot_packages }}"
+        state: present
+      vars:
+        pxeboot_packages: >-
+          {{ ['dnsmasq', 'unzip', 'tar', 'policycoreutils-python-utils']
+             + (pxeboot_bios_packages if pxeboot_bios_enabled | bool else [])
+             + (['nginx'] if pxeboot_http_enabled | bool else [])
+             + (['samba'] if pxeboot_hirens | bool else [])
+             + (['firewalld'] if pxeboot_firewall_enabled | bool else []) }}
+
+    - name: "RHEL | Ensure wimlib is installed"
+      ansible.builtin.dnf:
+        name: wimlib-utils
+        state: present
+      when:
+        - pxeboot_hirens | bool
+        - not (ansible_check_mode and pxeboot_epel is changed)
+
+    - name: "RHEL | Ensure firewalld is enabled and running"
+      ansible.builtin.systemd:
+        name: firewalld
+        state: started
+        enabled: true
+      when:
+        - pxeboot_firewall_enabled | bool
+        - not ansible_check_mode or 'firewalld.service' in ansible_facts['services'] | default({})
+      tags: firewall
+
+    - name: "RHEL | Ensure firewalld admits the traffic of the PXE clients"
+      ansible.posix.firewalld:
+        port: "{{ item }}"
+        permanent: true
+        immediate: true
+        state: enabled
+      loop: "{{ pxeboot_firewall_ports }}"
+      when:
+        - pxeboot_firewall_enabled | bool
+        - not ansible_check_mode or 'firewalld.service' in ansible_facts['services'] | default({})
+      tags: firewall
+
+- name: "ALL | Ensure the directories exist"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ [pxeboot_tftp_root, pxeboot_http_root, pxeboot_image_dir, pxeboot_download_dir] | unique }}"
+  become: true

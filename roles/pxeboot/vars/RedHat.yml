@@ -1,0 +1,8 @@
+---
+pxeboot_bios_packages:
+  - syslinux-tftpboot
+pxeboot_bios_files:
+  - /tftpboot/pxelinux.0
+  - /tftpboot/ldlinux.c32
+pxeboot_nginx_user: nginx
+pxeboot_samba_service: smb

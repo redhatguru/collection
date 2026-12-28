@@ -1,0 +1,41 @@
+# {{ ansible_managed }}
+{% if pxeboot_dhcp_mode == 'external' %}
+# DHCP mode: external. This host does not answer DHCP requests. The report that
+# the role prints has the options for the DHCP server of the network.
+{% else %}
+{% if pxeboot_dhcp_mode == 'internal' %}
+# DHCP mode: internal. This host hands out the addresses and the boot options.
+dhcp-range={{ pxeboot_dhcp_range_start }},{{ pxeboot_dhcp_range_end }},{{ pxeboot_dhcp_netmask }},{{ pxeboot_dhcp_lease_time }}
+{# An option without a value stops dnsmasq from announcing this host as the router. #}
+dhcp-option=option:router{{ ',' ~ pxeboot_dhcp_router if pxeboot_dhcp_router | length > 0 else '' }}
+{% if pxeboot_dhcp_dns_servers | length > 0 %}
+dhcp-option=option:dns-server,{{ pxeboot_dhcp_dns_servers | join(',') }}
+{% endif %}
+{% if pxeboot_dhcp_domain | length > 0 %}
+dhcp-option=option:domain-name,{{ pxeboot_dhcp_domain }}
+{% endif %}
+{% else %}
+# DHCP mode: proxy. Another DHCP server hands out the addresses, this host only adds the boot options.
+dhcp-range={{ pxeboot_dhcp_proxy_address }},proxy
+{% endif %}
+
+# Option 93 gives the firmware: 0 is BIOS, 7 and 9 are 64-bit UEFI.
+{% if pxeboot_bios_enabled | bool %}
+dhcp-match=set:bios,option:client-arch,0
+dhcp-boot=tag:bios,{{ pxeboot_bios_bootfile }}
+{% endif %}
+{% if pxeboot_uefi_enabled | bool %}
+dhcp-match=set:uefi,option:client-arch,7
+dhcp-match=set:uefi,option:client-arch,9
+dhcp-boot=tag:uefi,{{ pxeboot_uefi_bootfile }}
+{% endif %}
+{% if pxeboot_dhcp_mode == 'proxy' %}
+{% if pxeboot_bios_enabled | bool %}
+pxe-service=tag:bios,x86PC,"{{ pxeboot_menu_title }}",{{ pxeboot_bios_bootfile }}
+{% endif %}
+{% if pxeboot_uefi_enabled | bool %}
+pxe-service=tag:uefi,BC_EFI,"{{ pxeboot_menu_title }}",{{ pxeboot_uefi_bootfile }}
+pxe-service=tag:uefi,X86-64_EFI,"{{ pxeboot_menu_title }}",{{ pxeboot_uefi_bootfile }}
+{% endif %}
+{% endif %}
+{% endif %}

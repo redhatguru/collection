@@ -1,0 +1,53 @@
+---
+- name: "ALL | Restart the services whose configuration changed"
+  ansible.builtin.meta: flush_handlers
+
+- name: "ALL | Look up the files the clients load over TFTP"
+  ansible.builtin.stat:
+    path: "{{ pxeboot_tftp_root }}/{{ item }}"
+    get_checksum: false
+  register: pxeboot_verify_tftp
+  loop: "{{ pxeboot_tftp_files }}"
+  become: true
+
+- name: "ALL | Ensure the TFTP root is complete"
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.size | default(0) > 0
+    fail_msg: "{{ pxeboot_tftp_root }}/{{ item.item }} is missing or empty."
+    quiet: true
+  loop: "{{ pxeboot_verify_tftp.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: not ansible_check_mode
+
+- name: "ALL | Look up the files of the enabled images"
+  ansible.builtin.stat:
+    path: "{{ pxeboot_image_dir }}/{{ item }}"
+    get_checksum: false
+  register: pxeboot_verify_images
+  loop: "{{ pxeboot_images_enabled | map(attribute='files') | flatten }}"
+  become: true
+
+- name: "ALL | Ensure the files of the enabled images are present"
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.size | default(0) > 0
+    fail_msg: "{{ pxeboot_image_dir }}/{{ item.item }} is missing or empty."
+    quiet: true
+  loop: "{{ pxeboot_verify_images.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: not ansible_check_mode
+
+- name: "ALL | Ensure the web server offers the files of the enabled images"
+  ansible.builtin.uri:
+    url: "{{ pxeboot_image_url }}/{{ item }}"
+    method: HEAD
+    status_code: 200
+  loop: "{{ pxeboot_images_enabled | map(attribute='files') | flatten }}"
+  when:
+    - pxeboot_http_enabled | bool
+    - not ansible_check_mode

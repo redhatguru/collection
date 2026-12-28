@@ -1,0 +1,92 @@
+---
+# The BIOS clients start PXELINUX, which only loads iPXE with the menu script. That way the DHCP server needs one
+# filename, and no rule that tells iPXE from the firmware.
+pxeboot_bios_bootfile: pxelinux.0
+
+pxeboot_dhcp_mode: >-
+  {{ 'internal' if pxeboot_dhcp | bool else ('proxy' if pxeboot_dhcp_proxy_enabled | bool else 'external') }}
+
+pxeboot_image_dir: "{{ pxeboot_http_root if pxeboot_http_enabled | bool else pxeboot_tftp_root }}/images"
+pxeboot_image_url: >-
+  {{ ('http://' ~ pxeboot_server_ip ~ ('' if pxeboot_http_port | int == 80 else ':' ~ pxeboot_http_port))
+     if pxeboot_http_enabled | bool else 'tftp://' ~ pxeboot_server_ip }}/images
+
+pxeboot_ipxe_dir: "{{ pxeboot_download_dir }}/ipxe-{{ pxeboot_ipxe_version }}"
+pxeboot_memtest_dir: "{{ pxeboot_image_dir }}/memtest/{{ pxeboot_memtest_version }}"
+pxeboot_hirens_dir: "{{ pxeboot_image_dir }}/hirens/{{ pxeboot_hirens_version }}"
+pxeboot_ubuntu_dir: "{{ pxeboot_image_dir }}/ubuntu/{{ pxeboot_ubuntu_version }}"
+pxeboot_ultimatebootcd_dir: "{{ pxeboot_image_dir }}/ultimatebootcd/{{ pxeboot_ultimatebootcd_version }}"
+
+pxeboot_hirens_share_name: pxeboot-hirens
+
+# The menu, the checks and the report all use this list. The order is the order of the menu.
+pxeboot_images:
+  - id: memtest
+    label: Memtest86+
+    version: "{{ pxeboot_memtest_version }}"
+    enabled: "{{ pxeboot_memtest | bool }}"
+    category: "{{ pxeboot_memtest_category | trim }}"
+    firmware: [bios, uefi]
+    files:
+      - "memtest/{{ pxeboot_memtest_version }}/memtest"
+  - id: hirens
+    label: Hiren's BootCD PE
+    version: "{{ pxeboot_hirens_version }}"
+    enabled: "{{ pxeboot_hirens | bool }}"
+    category: "{{ pxeboot_hirens_category | trim }}"
+    firmware: [bios, uefi]
+    files:
+      - "hirens/{{ pxeboot_hirens_version }}/wimboot"
+      - "hirens/{{ pxeboot_hirens_version }}/boot.wim"
+  - id: ubuntu
+    label: Ubuntu Live
+    version: "{{ pxeboot_ubuntu_version }}"
+    enabled: "{{ pxeboot_ubuntu | bool }}"
+    category: "{{ pxeboot_ubuntu_category | trim }}"
+    firmware: [bios, uefi]
+    files:
+      - "ubuntu/{{ pxeboot_ubuntu_version }}/vmlinuz"
+      - "ubuntu/{{ pxeboot_ubuntu_version }}/initrd"
+      - "ubuntu/{{ pxeboot_ubuntu_version }}/ubuntu.iso"
+  - id: ultimatebootcd
+    label: Ultimate Boot CD
+    version: "{{ pxeboot_ultimatebootcd_version }}"
+    enabled: "{{ pxeboot_ultimatebootcd | bool }}"
+    category: "{{ pxeboot_ultimatebootcd_category | trim }}"
+    firmware: [bios]
+    files:
+      - "ultimatebootcd/{{ pxeboot_ultimatebootcd_version }}/ubcd.iso"
+
+pxeboot_images_enabled: "{{ pxeboot_images | selectattr('enabled') | list }}"
+
+# The submenus: the categories of the enabled images, in alphabetical order
+pxeboot_menu: >-
+  {%- set menu = [] -%}
+  {%- for name in pxeboot_images_enabled | map(attribute='category') | select | unique(case_sensitive=true) | sort -%}
+  {%- set images = pxeboot_images_enabled | selectattr('category', 'equalto', name) | map(attribute='id') | list -%}
+  {%- set _ = menu.append({'id': 'category_' ~ loop.index, 'name': name, 'images': images}) -%}
+  {%- endfor -%}
+  {{ menu }}
+
+pxeboot_images_uncategorized: "{{ pxeboot_images_enabled | selectattr('category', 'equalto', '') | list }}"
+
+pxeboot_memtest_binary: "mt86p_{{ pxeboot_memtest_version | replace('.', '') }}_x86_64"
+
+pxeboot_firewall_ports: >-
+  {{ ['69/udp']
+     + ([pxeboot_http_port ~ '/tcp'] if pxeboot_http_enabled | bool else [])
+     + (['67/udp'] if pxeboot_dhcp_mode != 'external' else [])
+     + (['4011/udp'] if pxeboot_dhcp_mode == 'proxy' else [])
+     + (['445/tcp'] if pxeboot_hirens | bool else []) }}
+
+pxeboot_tftp_files: >-
+  {{ ['autoexec.ipxe']
+     + ([pxeboot_bios_bootfile, 'ldlinux.c32', 'pxelinux.cfg/default', 'ipxe.lkrn'] if pxeboot_bios_enabled | bool else [])
+     + ([pxeboot_uefi_bootfile] if pxeboot_uefi_enabled | bool else []) }}
+
+pxeboot_bootloader_sources: >-
+  {{ ((pxeboot_bios_files + [pxeboot_ipxe_dir ~ '/ipxe.lkrn']) if pxeboot_bios_enabled | bool else [])
+     + ([pxeboot_ipxe_dir ~ '/ipxeboot/x86_64/' ~ pxeboot_uefi_bootfile] if pxeboot_uefi_enabled | bool else []) }}
+
+pxeboot_dry_run_without_packages: >-
+  {{ ansible_check_mode and 'dnsmasq.service' not in ansible_facts['services'] | default({}) }}

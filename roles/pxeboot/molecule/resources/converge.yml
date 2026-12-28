@@ -1,0 +1,28 @@
+---
+- name: Deploy the PXE boot server
+  hosts: all
+  vars:
+    pxeboot_interface: >-
+      {{ ansible_facts['interfaces'] | map('replace', '-', '_') | map('extract', ansible_facts) | select('defined')
+         | selectattr('ipv4.address', 'defined') | selectattr('ipv4.address', 'equalto', pxeboot_test_ip)
+         | map(attribute='device') | first }}
+    pxeboot_test_mirror: "{{ lookup('ansible.builtin.env', 'PXEBOOT_TEST_MIRROR') }}"
+  tasks:
+    - name: Enable every image in the images scenario
+      ansible.builtin.set_fact:
+        pxeboot_memtest: true
+        pxeboot_hirens: true
+        pxeboot_ubuntu: true
+        pxeboot_ultimatebootcd: true
+      when: pxeboot_test_all_images | default(false)
+
+    - name: Use the mirror for the large images
+      ansible.builtin.set_fact:
+        pxeboot_hirens_url: "{{ pxeboot_test_mirror }}/HBCD_PE_x64_v2.0.2.iso"
+        pxeboot_ubuntu_url: "{{ pxeboot_test_mirror }}/ubuntu-26.04.1-desktop-amd64.iso"
+        pxeboot_ultimatebootcd_url: "{{ pxeboot_test_mirror }}/ubcd539.iso"
+      when: pxeboot_test_mirror | length > 0
+
+    - name: Include the pxeboot role
+      ansible.builtin.include_role:
+        name: pxeboot

@@ -1,0 +1,93 @@
+---
+- name: "ALL | Ensure the platform is supported"
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['os_family'] in ['Debian', 'RedHat']
+      - ansible_facts['architecture'] == 'x86_64'
+    fail_msg: >-
+      This role supports x86_64 hosts of the Debian and RedHat families, not
+      {{ ansible_facts['distribution'] }} on {{ ansible_facts['architecture'] }}.
+    quiet: true
+
+- name: "ALL | Ensure the server has an address for the PXE clients"
+  ansible.builtin.assert:
+    that:
+      - pxeboot_interface in ansible_facts['interfaces']
+      - pxeboot_server_ip in ansible_facts['all_ipv4_addresses']
+    fail_msg: >-
+      pxeboot_interface ('{{ pxeboot_interface }}') has to be an interface of this host, and pxeboot_server_ip
+      ('{{ pxeboot_server_ip }}') an IPv4 address of this host.
+    quiet: true
+
+- name: "ALL | Ensure at least one firmware type is enabled"
+  ansible.builtin.assert:
+    that: pxeboot_bios_enabled | bool or pxeboot_uefi_enabled | bool
+    fail_msg: Enable pxeboot_bios_enabled, pxeboot_uefi_enabled or both.
+    quiet: true
+
+- name: "ALL | Ensure the bootloader and the menu settings are valid"
+  ansible.builtin.assert:
+    that:
+      - pxeboot_uefi_bootfile in ['snponly.efi', 'ipxe.efi']
+      - pxeboot_menu_timeout | int >= 0
+      - pxeboot_menu_default in (['local'] + pxeboot_images_enabled | map(attribute='id') | list)
+    fail_msg: >-
+      pxeboot_uefi_bootfile has to be snponly.efi or ipxe.efi, pxeboot_menu_timeout 0 or higher, and
+      pxeboot_menu_default local or an enabled image
+      ({{ pxeboot_images_enabled | map(attribute='id') | join(', ') | default('none is enabled', true) }}).
+    quiet: true
+
+- name: "ALL | Ensure HTTP is enabled for the images that need it"
+  ansible.builtin.assert:
+    that: >-
+      pxeboot_http_enabled | bool
+      or pxeboot_images_enabled | rejectattr('id', 'equalto', 'memtest') | list | length == 0
+    fail_msg: Only Memtest86+ can be loaded over TFTP. Set pxeboot_http_enabled to true for the other images.
+    quiet: true
+
+- name: "ALL | Ensure BIOS support is enabled for Ultimate Boot CD"
+  ansible.builtin.assert:
+    that: pxeboot_bios_enabled | bool
+    fail_msg: Ultimate Boot CD does not support UEFI. Set pxeboot_bios_enabled to true, or pxeboot_ultimatebootcd to false.
+    quiet: true
+  when: pxeboot_ultimatebootcd | bool
+
+- name: "RHEL | Ensure wimlib is available for Hiren's BootCD PE"
+  ansible.builtin.assert:
+    that: ansible_facts['distribution_major_version'] | int < 10
+    fail_msg: >-
+      Hiren's BootCD PE needs wimlib on the server, and EPEL has no wimlib for release 10. Use a server with
+      release 9, Debian or Ubuntu, or set pxeboot_hirens to false.
+    quiet: true
+  when:
+    - pxeboot_hirens | bool
+    - ansible_facts['os_family'] == 'RedHat'
+
+- name: "ALL | Ensure at most one DHCP mode is enabled"
+  ansible.builtin.assert:
+    that: not (pxeboot_dhcp | bool and pxeboot_dhcp_proxy_enabled | bool)
+    fail_msg: >-
+      pxeboot_dhcp and pxeboot_dhcp_proxy_enabled exclude each other. The first hands out addresses, the second adds
+      boot options to the answers of another DHCP server.
+    quiet: true
+
+- name: "ALL | Ensure the settings of the DHCP server are complete"
+  ansible.builtin.assert:
+    that:
+      - pxeboot_dhcp_range_start is match(pxeboot_ipv4_pattern)
+      - pxeboot_dhcp_range_end is match(pxeboot_ipv4_pattern)
+      - pxeboot_dhcp_netmask is match(pxeboot_ipv4_pattern)
+    fail_msg: >-
+      pxeboot_dhcp needs an IPv4 address in pxeboot_dhcp_range_start, pxeboot_dhcp_range_end and
+      pxeboot_dhcp_netmask.
+    quiet: true
+  vars:
+    pxeboot_ipv4_pattern: '^\d{1,3}(\.\d{1,3}){3}$'
+  when: pxeboot_dhcp | bool
+
+- name: "ALL | Ensure the proxy-DHCP service knows its subnet"
+  ansible.builtin.assert:
+    that: pxeboot_dhcp_proxy_address | length > 0
+    fail_msg: pxeboot_dhcp_proxy_enabled needs an address in the subnet of the PXE clients in pxeboot_dhcp_proxy_address.
+    quiet: true
+  when: pxeboot_dhcp_proxy_enabled | bool

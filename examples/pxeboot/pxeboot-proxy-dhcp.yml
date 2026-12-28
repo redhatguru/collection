@@ -1,0 +1,17 @@
+---
+# Example playbook for the pxeboot role: proxy-DHCP, for a network whose DHCP server cannot send boot options per
+# firmware type, such as that of many routers. Nothing changes on that DHCP server.
+#
+# Inventory:
+#   [pxe_server]
+#   pxe-server-01
+- name: Deploy a PXE boot server with proxy-DHCP
+  hosts: pxe_server
+  tasks:
+    - name: Set up the PXE boot server
+      ansible.builtin.include_role:
+        name: redhatguru.general.pxeboot
+      vars:
+        pxeboot_dhcp_proxy_enabled: true
+
+        pxeboot_memtest: true

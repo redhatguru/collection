@@ -1,0 +1,13 @@
+@echo off
+rem {{ ansible_managed }}
+if "%1"=="media" goto media
+start "" /min cmd /c "%~f0" media
+exit /b
+
+:media
+rem The programs are not in boot.wim. HBCD PE picks up its medium when it appears, so keep trying until the network is up.
+for /L %%i in (1,1,100) do (
+  if exist Y:\HBCD_PE\build.json exit
+  net use Y: \\{{ pxeboot_server_ip }}\{{ pxeboot_hirens_share_name }} /user:guest "" >> X:\pxeboot.log 2>&1
+  ping -n 4 127.0.0.1 > nul
+)
