@@ -100,6 +100,49 @@
         state: "{{ 'started' if pxeboot_verify_all else 'stopped' }}"
         timeout: 10
 
+    - name: Ensure the role refuses Hiren's BootCD PE when the server blocks its filesystem
+      # Release 10 of the RHEL family is refused earlier, because it has no wimlib.
+      when: not (ansible_facts['os_family'] == 'RedHat' and ansible_facts['distribution_major_version'] | int >= 10)
+      block:
+        - name: Block the udf module the way hardening guides do
+          ansible.builtin.copy:
+            content: "install udf /bin/true\n"
+            dest: /etc/modprobe.d/molecule-udf.conf
+            owner: root
+            group: root
+            mode: "0644"
+
+        - name: Validate the settings with Hiren's BootCD PE enabled
+          ansible.builtin.include_role:
+            name: pxeboot
+            tasks_from: validate
+          vars:
+            pxeboot_hirens: true
+            pxeboot_http_enabled: true
+      rescue:
+        - name: Keep the reason of the refusal
+          ansible.builtin.set_fact:
+            pxeboot_verify_refusal: "{{ ansible_failed_result.msg | default('') }}"
+      always:
+        - name: Unblock the udf module
+          ansible.builtin.file:
+            path: /etc/modprobe.d/molecule-udf.conf
+            state: absent
+
+        - name: Ensure the refusal names the cause
+          ansible.builtin.assert:
+            that: pxeboot_verify_refusal | default('') is search("does not load it \('install /bin/true")
+            fail_msg: "Expected a refusal because of udf, got '{{ pxeboot_verify_refusal | default('no refusal') }}'."
+
+    - name: Ensure the role accepts Hiren's BootCD PE when the filesystem is available
+      ansible.builtin.include_role:
+        name: pxeboot
+        tasks_from: validate
+      vars:
+        pxeboot_hirens: true
+        pxeboot_http_enabled: true
+      when: not (ansible_facts['os_family'] == 'RedHat' and ansible_facts['distribution_major_version'] | int >= 10)
+
 - name: Verify the servers from a client
   hosts: pxeboot-ubuntu2604:pxeboot-images-ubuntu
   become: true

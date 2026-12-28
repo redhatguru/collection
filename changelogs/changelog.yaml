@@ -137,6 +137,8 @@ releases:
           pxeboot - The report lists the state of every component, and the options and examples for ISC DHCP, Kea and
           Windows when an external DHCP server is used.
         - pxeboot - Check mode works, and the variables are validated before anything changes.
+        - pxeboot - Stop with an explanation when the server blocks the udf module, which Hiren's BootCD PE needs.
+        - The collections in requirements.yml come from GitHub at fixed versions instead of from Ansible Galaxy.
       bugfixes:
         - pxeboot - The report shows the address of pxeboot_interface instead of that of the default route.
         - pxeboot - Running a part of the role with tags works.

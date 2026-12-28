@@ -63,6 +63,30 @@
     - pxeboot_hirens | bool
     - ansible_facts['os_family'] == 'RedHat'
 
+- name: "ALL | Look up how the server loads the filesystem of Hiren's BootCD PE"
+  # No module shows what modprobe would do. This only looks, and loads nothing.
+  ansible.builtin.command:
+    cmd: modprobe --show-depends fs-udf
+  register: pxeboot_udf_module
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  become: true
+  when: pxeboot_hirens | bool
+
+- name: "ALL | Ensure the server can mount the medium of Hiren's BootCD PE"
+  ansible.builtin.assert:
+    that: >-
+      pxeboot_udf_module.rc == 0
+      and pxeboot_udf_module.stdout is search('^(insmod \S*/udf\.ko|builtin udf)', multiline=true)
+    fail_msg: >-
+      Hiren's BootCD PE needs the kernel module udf on the server, and modprobe does not load it
+      ('{{ (pxeboot_udf_module.stdout_lines + pxeboot_udf_module.stderr_lines) | reject('match', 'insmod ') | join(' ')
+      | trim | default('no module found', true) }}'). Hardening often blocks it with a line such as
+      'install udf /bin/true' or 'blacklist udf' in /etc/modprobe.d. Remove that line, or set pxeboot_hirens to false.
+    quiet: true
+  when: pxeboot_hirens | bool
+
 - name: "ALL | Ensure at most one DHCP mode is enabled"
   ansible.builtin.assert:
     that: not (pxeboot_dhcp | bool and pxeboot_dhcp_proxy_enabled | bool)

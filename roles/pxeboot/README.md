@@ -152,6 +152,11 @@ network card that Windows has a driver for.
 The server needs wimlib for this. It is a package in Debian and Ubuntu, and comes from EPEL on release 9 of RHEL. EPEL has
 no wimlib for release 10, so the role refuses `pxeboot_hirens` there.
 
+The server also needs the kernel module `udf`, the filesystem of the ISO file. Hardening guides such as the CIS benchmarks
+often block it. The role then stops before it changes anything, and leaves your hardening alone. To allow the module,
+remove the line `install udf /bin/true`, `install udf /bin/false` or `blacklist udf` from the files in `/etc/modprobe.d`,
+and from whatever put it there. Otherwise the line comes back, and the medium is not mounted after a restart.
+
 ### Licences
 
 The role downloads every image from the project itself or, for Ultimate Boot CD, from a mirror that the project lists.
@@ -436,6 +441,7 @@ rm -r /var/lib/tftpboot/images/hirens/2.0.2
 | `PXE-E23`, or the bootfile loads but does not start | The bootfile is for the other firmware type |
 | UEFI refuses the bootfile | Secure Boot is on |
 | iPXE says that no DHCP server answered | Try the other `pxeboot_uefi_bootfile`. The network port may also need time (spanning tree). |
+| `unknown filesystem type 'udf'`, or the role stops because of `udf` | `grep -rw udf /etc/modprobe.d`, see [Hiren's BootCD PE](#hirens-bootcd-pe) |
 | Hiren's BootCD PE misses programs | `X:\pxeboot.log` on the client, and the network driver |
 
 Upgrade from version 2 of the collection
