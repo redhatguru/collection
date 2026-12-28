@@ -5,7 +5,7 @@
   hosts: es-01
   gather_facts: false
   vars:
-    elasticsearch_test_api: "https://10.10.40.11:9200"
+    elasticsearch_test_api: "https://192.168.62.11:9200"
 
   tasks:
     - name: "ALL | Read the cluster's health, nodes and test data"
@@ -60,7 +60,7 @@
     - name: "ALL | Assert the node discovers the three master-eligible nodes and no longer bootstraps"
       ansible.builtin.assert:
         that:
-          - elasticsearch_test_config_parsed['discovery.seed_hosts'] == ['10.10.40.11:9300', '10.10.40.12:9300', '10.10.40.14:9300']
+          - elasticsearch_test_config_parsed['discovery.seed_hosts'] == ['192.168.62.11:9300', '192.168.62.12:9300', '192.168.62.14:9300']
           - "'cluster.initial_master_nodes' not in elasticsearch_test_config_parsed"
           - "'discovery.type' not in elasticsearch_test_config_parsed"
           - elasticsearch_test_config_parsed['node.roles'] == elasticsearch_node_roles
@@ -99,6 +99,6 @@
         that:
           - >-
             elasticsearch_test_firewalld.stdout_lines | select('search', 'port="9300"')
-            | map('regex_search', 'address="([^"]+)"', '\1') | flatten | sort
-            == ['10.10.40.11', '10.10.40.12', '10.10.40.13', '10.10.40.14', '10.10.40.15']
+            | map('regex_search', 'address="([^"]+)"', '\\1') | flatten | sort
+            == ['192.168.62.11', '192.168.62.12', '192.168.62.13', '192.168.62.14', '192.168.62.15']
       when: ansible_facts['os_family'] == 'RedHat'

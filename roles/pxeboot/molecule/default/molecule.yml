@@ -13,7 +13,7 @@ platforms:
     cpus: 1
     interfaces:
       - network_name: private_network
-        ip: 10.10.18.11
+        ip: 192.168.56.11
     instance_raw_config_args:
       - "vm.boot_timeout = 600"
     config_options:
@@ -24,7 +24,7 @@ platforms:
     cpus: 1
     interfaces:
       - network_name: private_network
-        ip: 10.10.19.11
+        ip: 192.168.63.111
     instance_raw_config_args:
       - "vm.boot_timeout = 600"
     config_options:
@@ -38,9 +38,9 @@ provisioner:
   inventory:
     host_vars:
       ubuntu2404:
-        pxeboot_test_subnet_prefix: "10.10.18"
+        pxeboot_test_subnet_prefix: "192.168.56"
       rockylinux9:
-        pxeboot_test_subnet_prefix: "10.10.19"
+        pxeboot_test_subnet_prefix: "192.168.63"
 verifier:
   name: ansible
 ansible:

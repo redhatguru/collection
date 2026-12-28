@@ -22,7 +22,7 @@
   tasks:
     - name: "ALL | Read the certificate the Elastic Agent input presents"
       community.crypto.get_certificate:
-        host: "{{ inventory_hostname }}"
+        host: "{{ logstash_publish_host }}"
         port: 5044
         ca_cert: /etc/logstash/certs/ca.crt
       become: true
@@ -37,7 +37,7 @@
       ansible.builtin.assert:
         that:
           - logstash_test_input_certificate_info.issuer.commonName == 'Elastic Stack CA'
-          - ('DNS:' ~ inventory_hostname) in logstash_test_input_certificate_info.subject_alt_name
+          - ('IP:' ~ logstash_publish_host) in logstash_test_input_certificate_info.subject_alt_name
 
 - name: Switch syslog on and the Elastic Agent input off, and change the own pipeline
   hosts: logstash

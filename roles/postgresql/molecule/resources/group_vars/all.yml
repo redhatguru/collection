@@ -16,20 +16,21 @@ postgresql_settings:
   log_line_prefix: "it's molecule"
   log_connections: true
 
-# An extension that is not in contrib, so it needs a package of its own.
-postgresql_extra_packages: >-
-  {{ ['pgvector_' ~ postgresql_version]
+# An extension that is not in contrib, so it needs a package of its own. The
+# repository builds it against the newest minor release only, so the default
+# scenario leaves it out until the server has been updated.
+postgresql_test_pgvector: true
+postgresql_test_pgvector_package: >-
+  {{ 'pgvector_' ~ postgresql_version
      if ansible_facts['os_family'] == 'RedHat'
-     else ['postgresql-' ~ postgresql_version ~ '-pgvector'] }}
+     else 'postgresql-' ~ postgresql_version ~ '-pgvector' }}
+postgresql_extra_packages: "{{ [postgresql_test_pgvector_package] if postgresql_test_pgvector | bool else [] }}"
 
 postgresql_backup_dir: "/var/backups/molecule-postgresql"
 
 postgresql_databases:
   - name: molecule_shop
-    plugins:
-      - pg_trgm
-      - btree_gist
-      - vector
+    plugins: "{{ ['pg_trgm', 'btree_gist'] + (['vector'] if postgresql_test_pgvector | bool else []) }}"
     users:
       - user: shop_app
         password: "shop_app_pass"

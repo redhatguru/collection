@@ -407,26 +407,23 @@ Testing
 | Scenario | Runs in | What |
 | --- | --- | --- |
 | `unit` | the control node | What the role derives from an inventory, the configuration it renders, the bootstrap clean-up, the upgrade order, and 18 configurations it has to refuse. Runs in CI. |
-| `default` | containers: Rocky Linux 9, Ubuntu 26.04 | Fast role test with systemd in the containers: two standalone nodes, install 9.5.6, idempotence, an upgrade dry run, the compatibility check and the upgrade to 9.5.7, a changed password and role, checks from outside after a restart, and what the role refuses on a running node. |
+| `default` | VMs: Rocky Linux 9, Ubuntu 26.04 | Role test: two standalone nodes, install 9.5.6, idempotence, an upgrade dry run, the compatibility check and the upgrade to 9.5.7, a changed password and role, checks from outside after a reboot, and what the role refuses on a running node. |
 | `cluster` | VMs: Rocky Linux 9, Ubuntu 26.04 | Real cluster behaviour: five nodes with every kind of node role and a working firewall, a node joining the running cluster later, data with replicas, the compatibility check and a rolling upgrade in Elastic's order. |
 | `stack` | VMs: Rocky Linux 9, Ubuntu 26.04 | End to end: `playbooks/elastic-stack.yml` and `playbooks/elastic-upgrade.yml` (dry run and real) on a three-node cluster with Kibana, Logstash, Fleet Server and an agent. |
 
-Containers share the host's kernel: they cannot reboot, have no firewall, and
-`vm.max_map_count` is the host's (the role checks it is high enough). Those
-are the VM scenarios' part, together with everything that only a real cluster
-of several machines shows: discovery, master election, shard allocation over
-nodes, and a rolling upgrade under load.
+`cluster` and `stack` cover what only a cluster of several machines shows:
+discovery, master election, shard allocation over nodes, and a rolling upgrade
+under load.
 
 ```bash
-pip install molecule "molecule-plugins[docker,vagrant]" docker python-vagrant
+pip install molecule "molecule-plugins[vagrant]" python-vagrant
 ansible-galaxy collection install -r requirements.yml
 
 cd roles/elasticsearch
-molecule test -s unit       # seconds, no VM, no container
-molecule test               # containers, ~15 minutes; needs Docker
+molecule test -s unit       # seconds, no VM
 
-# The VM scenarios need Vagrant and VirtualBox
-export ANSIBLE_LIBRARY="$(python3 -c 'import molecule_plugins, os; print(os.path.join(os.path.dirname(molecule_plugins.__file__), "vagrant", "modules"))')"
+# These need Vagrant and VirtualBox
+molecule test               # ~40 minutes, ~5 GB
 molecule test -s cluster    # ~45 minutes, ~11 GB
 molecule test -s stack      # ~90 minutes, ~16 GB: run it on its own
 ```
@@ -452,8 +449,11 @@ Troubleshooting
   it again: the role only bootstraps when no master-eligible node has state.
 - **The run waits for green and times out.** `GET _cluster/allocation/explain`
   names the shard and the reason. A single data node cannot hold replicas: set
-  `number_of_replicas: 0` on those indices, or `elasticsearch_validate_health_status: yellow`
-  for a deliberately under-replicated cluster.
+  `number_of_replicas: 0` on those indices, and for data streams in the
+  component templates `logs@custom` and `metrics@custom`. With
+  `elasticsearch_validate_health_status: yellow` a normal run accepts a
+  deliberately under-replicated cluster, but an upgrade still refuses to start
+  from one.
 - **An upgrade stopped half-way.** Nothing is left half-done on purpose: the
   node that failed is either on the old or the new release, and replica
   allocation may still be `primaries`. Fix the cause and run the upgrade again

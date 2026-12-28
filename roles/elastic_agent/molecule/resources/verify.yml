@@ -1,5 +1,5 @@
 ---
-# Checks each agent after a restart, what Fleet says about it, and whether its
+# Checks each agent after a reboot, what Fleet says about it, and whether its
 # data reaches Elasticsearch — the last proving the output Fleet hands agents
 # trusts the cluster's CA.
 
@@ -8,17 +8,15 @@
   gather_facts: true
 
   tasks:
-    # A container cannot reboot; a restart still proves the service comes back
-    # with what is on disk, not with what a run left in memory.
-    - name: "ALL | Restart Elastic Agent before checking anything"
-      ansible.builtin.systemd_service:
-        name: elastic-agent
-        state: restarted
+    # Proves the host comes back with what is on disk, not with what a run left
+    # in memory.
+    - name: "ALL | Reboot before checking anything"
+      ansible.builtin.reboot:
       become: true
 
-    # The unit is still starting right after the restart; only a unit that
+    # The unit is still starting right after the reboot; only a unit that
     # stays down is a failure.
-    - name: "ALL | Wait for the service to be active again after the restart"
+    - name: "ALL | Wait for the service to be active again after the reboot"
       ansible.builtin.command:
         argv: [systemctl, is-active, elastic-agent]
       register: elastic_agent_test_active
@@ -34,7 +32,7 @@
     - name: "ALL | Collect the versions of the packages installed on this host"
       ansible.builtin.package_facts:
 
-    - name: "ALL | Assert Elastic Agent is the target release, enabled, and came back after the restart"
+    - name: "ALL | Assert Elastic Agent is the target release, enabled, and came back after the reboot"
       ansible.builtin.assert:
         that:
           - ansible_facts['services']['elastic-agent.service']['state'] == 'running'
@@ -61,7 +59,7 @@
   tasks:
     - name: "ALL | Read the agents on the agent policy from Fleet"
       ansible.builtin.uri:
-        url: "https://{{ inventory_hostname }}:5601/api/fleet/agents?perPage=100"
+        url: "https://{{ kibana_publish_host }}:5601/api/fleet/agents?perPage=100"
         headers:
           kbn-xsrf: "true"
         url_username: elastic

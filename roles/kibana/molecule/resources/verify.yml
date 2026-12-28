@@ -1,5 +1,5 @@
 ---
-# Checks each Kibana the way an operator would, after a restart: the package
+# Checks each Kibana the way an operator would, after a reboot: the package
 # and its hold, the service, the status API on the published address over
 # TLS, the configuration, the keystore and the service account. Nothing here
 # asks the role what it did. The last play checks what the role refuses.
@@ -8,21 +8,19 @@
   hosts: kibana
   gather_facts: true
   vars:
-    kibana_test_url: "https://{{ inventory_hostname }}:5601"
+    kibana_test_url: "https://{{ kibana_publish_host }}:5601"
     kibana_test_ca: /etc/kibana/certs/ca.crt
 
   tasks:
-    # A container cannot reboot; a restart still proves the service comes back
-    # with what is on disk, not with what a run left in memory.
-    - name: "ALL | Restart Kibana before checking anything"
-      ansible.builtin.systemd_service:
-        name: kibana
-        state: restarted
+    # Proves the host comes back with what is on disk, not with what a run left
+    # in memory.
+    - name: "ALL | Reboot before checking anything"
+      ansible.builtin.reboot:
       become: true
 
-    # The unit is still starting right after the restart; only a unit that
+    # The unit is still starting right after the reboot; only a unit that
     # stays down is a failure.
-    - name: "ALL | Wait for the service to be active again after the restart"
+    - name: "ALL | Wait for the service to be active again after the reboot"
       ansible.builtin.command:
         argv: [systemctl, is-active, kibana]
       register: kibana_test_active
@@ -38,7 +36,7 @@
     - name: "ALL | Collect the versions of the packages installed on this host"
       ansible.builtin.package_facts:
 
-    - name: "ALL | Assert Kibana is the target release, enabled, and came back after the restart"
+    - name: "ALL | Assert Kibana is the target release, enabled, and came back after the reboot"
       ansible.builtin.assert:
         that:
           - ansible_facts['services']['kibana.service']['state'] == 'running'
@@ -78,7 +76,10 @@
         status_code: [200, 503]
       become: true
       register: kibana_test_status
-      until: kibana_test_status.status == 200 and kibana_test_status.json.status.overall.level == 'available'
+      until: >-
+        kibana_test_status.status == 200
+        and kibana_test_status.json.status.overall.level == 'available'
+        and kibana_test_status.json.version is defined
       retries: 60
       delay: 10
 
@@ -97,7 +98,7 @@
 
     - name: "ALL | Read the certificate Kibana presents"
       community.crypto.get_certificate:
-        host: "{{ inventory_hostname }}"
+        host: "{{ kibana_publish_host }}"
         port: 5601
         ca_cert: "{{ kibana_test_ca }}"
       become: true
@@ -112,7 +113,7 @@
       ansible.builtin.assert:
         that:
           - kibana_test_certificate_info.issuer.commonName == 'Elastic Stack CA'
-          - ('DNS:' ~ inventory_hostname) in kibana_test_certificate_info.subject_alt_name
+          - ('IP:' ~ kibana_publish_host) in kibana_test_certificate_info.subject_alt_name
 
     - name: "ALL | Read the rendered configuration"
       ansible.builtin.slurp:
@@ -123,7 +124,7 @@
     - name: "ALL | Assert the configuration points at the cluster and holds no secret"
       ansible.builtin.assert:
         that:
-          - kibana_test_config_parsed['elasticsearch.hosts'] == ['https://kb-es:9200']
+          - kibana_test_config_parsed['elasticsearch.hosts'] == ['https://' ~ hostvars['kb-es']['elasticsearch_publish_host'] ~ ':9200']
           - kibana_test_config_parsed['elasticsearch.ssl.verificationMode'] == 'full'
           - "'elasticsearch.password' not in kibana_test_config_parsed"
           - "'elasticsearch.serviceAccountToken' not in kibana_test_config_parsed"

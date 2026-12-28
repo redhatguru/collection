@@ -13,3 +13,8 @@
         tasks_from: server.yml
       vars:
         postgresql_package_version: "{{ postgresql_test_target_version }}"
+
+    - name: "ALL | Ensure the extension that needs the newest release is there"
+      ansible.builtin.include_role:
+        name: postgresql
+        tasks_from: databases.yml

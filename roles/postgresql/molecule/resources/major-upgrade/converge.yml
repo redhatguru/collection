@@ -10,8 +10,8 @@
 
     - name: "ALL | Ensure there is a row whose survival can be checked"
       community.postgresql.postgresql_query:
-        db: molecule_shop
-        port: 5433
+        login_db: molecule_shop
+        login_port: 5433
         query: >-
           CREATE TABLE IF NOT EXISTS survivor (name text PRIMARY KEY, embedding vector(3));
           INSERT INTO survivor VALUES ('still here', '[1,2,3]') ON CONFLICT DO NOTHING;

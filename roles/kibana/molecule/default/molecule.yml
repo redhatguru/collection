@@ -1,73 +1,62 @@
 ---
-# Kibana in containers — Rocky Linux 9 and Ubuntu 26.04, each with systemd
-# as PID 1 — against one Elasticsearch container that converge builds first
-# with the elasticsearch role, so the integration is real: the certificates,
-# the service account token and the release check all go through a live
-# cluster. Only what belongs to a host's kernel is left out (no reboot, no
-# firewall); the VM scenarios test those.
+# Two Kibanas in VMs, on Rocky Linux 9 and Ubuntu 26.04, against one
+# Elasticsearch VM that converge builds first with the elasticsearch role, so
+# the integration is real: the certificates, the service account token and the
+# release check all go through a live cluster.
 #
 # converge installs 9.5.6 throughout, idempotence proves a second run changes
 # nothing, side_effect runs the compatibility check, tries to upgrade Kibana
 # ahead of Elasticsearch (which has to be refused), then upgrades Elasticsearch
-# and Kibana in order. verify restarts Kibana and checks it from outside.
+# and Kibana in order. verify reboots Kibana's hosts and checks it from outside.
+#
+# Needs about 8 GB of free memory.
 dependency:
   name: galaxy
 driver:
-  name: docker
+  name: vagrant
+  parallel: false
+  provider:
+    name: virtualbox
 platforms:
   - name: kb-es
-    image: rockylinux/rockylinux:9
-    dockerfile: ../resources/Dockerfile.j2
-    pre_build_image: false
-    command: /sbin/init
-    cgroupns_mode: host
-    privileged: false
-    volumes:
-      - /sys/fs/cgroup:/sys/fs/cgroup:rw
-    tmpfs:
-      - /run
-      - /run/lock
-      - /tmp
-    docker_networks:
-      - name: molecule-kibana
-    networks:
-      - name: molecule-kibana
+    box: bento/rockylinux-9
+    memory: 3072
+    cpus: 2
     groups:
       - elasticsearch_cluster
+    interfaces:
+      - network_name: private_network
+        ip: 192.168.62.31
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
   - name: kb-rocky9
-    image: rockylinux/rockylinux:9
-    dockerfile: ../resources/Dockerfile.j2
-    pre_build_image: false
-    command: /sbin/init
-    cgroupns_mode: host
-    privileged: false
-    volumes:
-      - /sys/fs/cgroup:/sys/fs/cgroup:rw
-    tmpfs:
-      - /run
-      - /run/lock
-      - /tmp
-    networks:
-      - name: molecule-kibana
+    box: bento/rockylinux-9
+    memory: 2560
+    cpus: 2
     groups:
       - kibana
+    interfaces:
+      - network_name: private_network
+        ip: 192.168.62.32
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
   - name: kb-ubuntu2604
-    image: ubuntu:26.04
-    dockerfile: ../resources/Dockerfile.j2
-    pre_build_image: false
-    command: /sbin/init
-    cgroupns_mode: host
-    privileged: false
-    volumes:
-      - /sys/fs/cgroup:/sys/fs/cgroup:rw
-    tmpfs:
-      - /run
-      - /run/lock
-      - /tmp
-    networks:
-      - name: molecule-kibana
+    box: bento/ubuntu-26.04
+    memory: 2560
+    cpus: 2
     groups:
       - kibana
+    interfaces:
+      - network_name: private_network
+        ip: 192.168.62.33
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
 provisioner:
   name: ansible
   env:
@@ -78,9 +67,9 @@ provisioner:
     side_effect: ../resources/side-effect.yml
     verify: ../resources/verify.yml
   # Inline rather than in group_vars files: the scenario sets other roles'
-  # variables too. Containers publish their own name, which Docker's network
-  # resolves, so no host needs an address set. Every password here is
-  # obviously not a secret: it is in a public repository.
+  # variables too. Vagrant hands Ansible a forwarded 127.0.0.1, so every host
+  # publishes its private address instead. Every password here is obviously
+  # not a secret: it is in a public repository.
   inventory:
     group_vars:
       all:
@@ -102,6 +91,13 @@ provisioner:
         kibana_security_encryption_key: molecule-security-key-not-a-secret-0123456
         kibana_reporting_encryption_key: molecule-reporting-key-not-a-secret-012345
         kibana_validate_retries: 90
+    host_vars:
+      kb-es:
+        elasticsearch_publish_host: 192.168.62.31
+      kb-rocky9:
+        kibana_publish_host: 192.168.62.32
+      kb-ubuntu2604:
+        kibana_publish_host: 192.168.62.33
 verifier:
   name: ansible
 scenario:
@@ -118,3 +114,9 @@ scenario:
     - verify
     - cleanup
     - destroy
+ansible:
+  cfg:
+    ssh_connection:
+      retries: 5
+    defaults:
+      timeout: 60

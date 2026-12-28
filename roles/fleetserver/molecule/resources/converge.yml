@@ -11,6 +11,25 @@
       ansible.builtin.include_role:
         name: elasticsearch
 
+    # One node has nowhere to put a replica, so with the default of one the
+    # data streams would keep the cluster yellow, and the role does not upgrade
+    # a yellow cluster.
+    - name: "ALL | Ensure the data streams of this one-node cluster have no replicas"
+      ansible.builtin.uri:
+        url: "https://localhost:9200/_component_template/{{ item }}@custom"
+        method: PUT
+        body_format: json
+        body:
+          template:
+            settings:
+              index.number_of_replicas: 0
+        url_username: elastic
+        url_password: "{{ fleetserver_test_elastic_password }}"
+        force_basic_auth: true
+        ca_path: /etc/elasticsearch/certs/ca.crt
+      become: true
+      loop: [logs, metrics]
+
 - name: Build Kibana
   hosts: kibana
   gather_facts: true

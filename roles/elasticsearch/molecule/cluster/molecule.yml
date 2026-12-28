@@ -29,7 +29,7 @@ platforms:
       - elasticsearch_cluster
     interfaces:
       - network_name: private_network
-        ip: 10.10.40.11
+        ip: 192.168.62.11
     instance_raw_config_args:
       - "vm.boot_timeout = 600"
     config_options:
@@ -42,7 +42,7 @@ platforms:
       - elasticsearch_cluster
     interfaces:
       - network_name: private_network
-        ip: 10.10.40.12
+        ip: 192.168.62.12
     instance_raw_config_args:
       - "vm.boot_timeout = 600"
     config_options:
@@ -55,7 +55,7 @@ platforms:
       - elasticsearch_cluster
     interfaces:
       - network_name: private_network
-        ip: 10.10.40.13
+        ip: 192.168.62.13
     instance_raw_config_args:
       - "vm.boot_timeout = 600"
     config_options:
@@ -68,7 +68,7 @@ platforms:
       - elasticsearch_cluster
     interfaces:
       - network_name: private_network
-        ip: 10.10.40.14
+        ip: 192.168.62.14
     instance_raw_config_args:
       - "vm.boot_timeout = 600"
     config_options:
@@ -82,7 +82,7 @@ platforms:
       - elasticsearch_late_joiners
     interfaces:
       - network_name: private_network
-        ip: 10.10.40.15
+        ip: 192.168.62.15
     instance_raw_config_args:
       - "vm.boot_timeout = 600"
     config_options:

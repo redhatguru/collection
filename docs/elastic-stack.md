@@ -288,32 +288,29 @@ No report ever contains a password, token, enrollment token or key.
 | Level | Where | Runs in | What |
 | --- | --- | --- | --- |
 | Unit | `roles/<role>/molecule/unit` | the control node | What each role derives from an inventory, what it renders, and the configurations it has to refuse. Runs in CI on every pull request. |
-| Role | `roles/<role>/molecule/default` | containers with systemd: Rocky Linux 9, Ubuntu 26.04 | Fast, real role tests against the components each role needs, built by their own roles: install, idempotence (a second converge that changes nothing), the compatibility check and an upgrade, failure cases, and checks from outside after a restart. |
+| Role | `roles/<role>/molecule/default` | VMs: Rocky Linux 9, Ubuntu 26.04 | Real role tests against the components each role needs, built by their own roles: install, idempotence (a second converge that changes nothing), the compatibility check and an upgrade, failure cases, and checks from outside after a reboot. |
 | Cluster | `roles/elasticsearch/molecule/cluster` | VMs: Rocky Linux 9, Ubuntu 26.04 | What only a real cluster shows: five nodes with every kind of node role and a working firewall, discovery and master election over the network, a node joining the running cluster later, shard allocation of real data over nodes, and a rolling upgrade. |
 | End to end | `roles/elasticsearch/molecule/stack` | VMs: Rocky Linux 9, Ubuntu 26.04 | The playbooks themselves — `elastic-stack.yml`, then `elastic-upgrade.yml` as a dry run and for real — on a full stack. |
 
-Containers are used where they are faithful — packages, certificates, systemd
-services, the APIs — and VMs where they are not: a container shares its host's
-kernel, so it cannot reboot, has no firewall, cannot set `vm.max_map_count`
-(the role checks the host's instead), and several containers on one host do
-not show what a cluster over real machines does.
+Every scenario but `unit` runs in VirtualBox VMs through Vagrant, so the parts
+that belong to the host are tested as well: the firewall, `vm.max_map_count` and
+coming back after a reboot.
 
 CI ([`.github/workflows/elastic-stack.yml`](../.github/workflows/elastic-stack.yml))
 runs lint, the playbooks' syntax and the unit scenarios, one job per role, and
-fails the collection when any of them fails. The container and VM scenarios
+fails the collection when any of them fails. The VM scenarios
 run locally: they download several gigabytes of packages, and GitHub's runners
 offer no VirtualBox.
 
 ```bash
-pip install molecule "molecule-plugins[docker,vagrant]" docker python-vagrant
+pip install molecule "molecule-plugins[vagrant]" python-vagrant
 ansible-galaxy collection install -r requirements.yml
 
 cd roles/<role>
 molecule test -s unit
-molecule test                 # containers; needs Docker
+molecule test                 # VMs; needs Vagrant and VirtualBox
 
-cd roles/elasticsearch        # VMs; need Vagrant and VirtualBox
-export ANSIBLE_LIBRARY="$(python3 -c 'import molecule_plugins, os; print(os.path.join(os.path.dirname(molecule_plugins.__file__), "vagrant", "modules"))')"
+cd roles/elasticsearch
 molecule test -s cluster
 molecule test -s stack
 ```

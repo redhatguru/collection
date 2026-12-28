@@ -2,6 +2,8 @@
 - name: Converge
   hosts: all
   gather_facts: true
+  vars:
+    postgresql_test_pgvector: false
 
   tasks:
     # The repository has to exist before the test can ask it which releases
@@ -26,3 +28,34 @@
       ansible.builtin.include_role:
         name: postgresql
         tasks_from: databases.yml
+
+    # Whether the repository has a build for this release differs per platform
+    # and over time. Either way, the server has to stay where the pin put it.
+    - name: "ALL | Try to add an extension while the server is pinned to the older release"
+      block:
+        - name: "ALL | Ensure the extension's package is installed"
+          ansible.builtin.include_role:
+            name: postgresql
+            tasks_from: server.yml
+          vars:
+            postgresql_package_version: "{{ postgresql_test_initial_version }}"
+            postgresql_extra_packages: ["{{ postgresql_test_pgvector_package }}"]
+      rescue:
+        - name: "ALL | Report that no build of the extension fits the pinned release"
+          ansible.builtin.debug:
+            msg: "{{ ansible_failed_result.msg | default('refused') }}"
+
+    - name: "ALL | Collect the installed packages again"
+      ansible.builtin.package_facts:
+        manager: "{{ 'rpm' if ansible_facts['os_family'] == 'RedHat' else 'apt' }}"
+
+    - name: "ALL | Assert the extension did not move the server past the pin"
+      ansible.builtin.assert:
+        that:
+          - postgresql_test_server_version.split('-') | first == postgresql_test_initial_version
+        fail_msg: "The server moved to {{ postgresql_test_server_version }}, the pin is {{ postgresql_test_initial_version }}."
+      vars:
+        postgresql_test_server_package: >-
+          {{ 'postgresql' ~ postgresql_version ~ '-server' if ansible_facts['os_family'] == 'RedHat'
+             else 'postgresql-' ~ postgresql_version }}
+        postgresql_test_server_version: "{{ ansible_facts['packages'][postgresql_test_server_package][0].version }}"

@@ -30,7 +30,7 @@ platforms:
       - elasticsearch_cluster
     interfaces:
       - network_name: private_network
-        ip: 10.10.46.11
+        ip: 192.168.63.11
     instance_raw_config_args:
       - "vm.boot_timeout = 600"
     config_options:
@@ -43,7 +43,7 @@ platforms:
       - elasticsearch_cluster
     interfaces:
       - network_name: private_network
-        ip: 10.10.46.12
+        ip: 192.168.63.12
     instance_raw_config_args:
       - "vm.boot_timeout = 600"
     config_options:
@@ -56,7 +56,7 @@ platforms:
       - elasticsearch_cluster
     interfaces:
       - network_name: private_network
-        ip: 10.10.46.13
+        ip: 192.168.63.13
     instance_raw_config_args:
       - "vm.boot_timeout = 600"
     config_options:
@@ -69,7 +69,7 @@ platforms:
       - kibana
     interfaces:
       - network_name: private_network
-        ip: 10.10.46.21
+        ip: 192.168.63.21
     instance_raw_config_args:
       - "vm.boot_timeout = 600"
     config_options:
@@ -82,7 +82,7 @@ platforms:
       - logstash
     interfaces:
       - network_name: private_network
-        ip: 10.10.46.31
+        ip: 192.168.63.31
     instance_raw_config_args:
       - "vm.boot_timeout = 600"
     config_options:
@@ -95,7 +95,7 @@ platforms:
       - fleet_server
     interfaces:
       - network_name: private_network
-        ip: 10.10.46.41
+        ip: 192.168.63.41
     instance_raw_config_args:
       - "vm.boot_timeout = 600"
     config_options:
@@ -108,7 +108,7 @@ platforms:
       - elastic_agent
     interfaces:
       - network_name: private_network
-        ip: 10.10.46.51
+        ip: 192.168.63.51
     instance_raw_config_args:
       - "vm.boot_timeout = 600"
     config_options:
@@ -156,18 +156,18 @@ provisioner:
         elastic_agent_validate_retries: 90
     host_vars:
       st-es01:
-        elasticsearch_publish_host: 10.10.46.11
+        elasticsearch_publish_host: 192.168.63.11
         elasticsearch_node_roles: [master, data, ingest]
       st-es02:
-        elasticsearch_publish_host: 10.10.46.12
+        elasticsearch_publish_host: 192.168.63.12
         elasticsearch_node_roles: [master, data, ingest]
       st-es03:
-        elasticsearch_publish_host: 10.10.46.13
+        elasticsearch_publish_host: 192.168.63.13
         elasticsearch_node_roles: [master, data]
       st-kibana:
-        kibana_publish_host: 10.10.46.21
+        kibana_publish_host: 192.168.63.21
       st-fleet:
-        fleetserver_publish_host: 10.10.46.41
+        fleetserver_publish_host: 192.168.63.41
 verifier:
   name: ansible
 scenario:

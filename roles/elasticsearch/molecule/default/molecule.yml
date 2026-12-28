@@ -1,57 +1,47 @@
 ---
-# Fast role test in containers: Rocky Linux 9 and Ubuntu 26.04, each with
-# systemd as PID 1, on one Docker network where they reach each other by name.
-# Everything the role does runs for real — packages, certificates, services,
-# the API — except what belongs to the host's kernel: no reboot, and no
-# firewall (the images have neither firewalld nor ufw). The VM scenarios
-# test those.
+# Role test in VMs: Rocky Linux 9 and Ubuntu 26.04.
 #
 # Two standalone nodes, each its own single-node cluster: install the release
 # below the newest, idempotence, an upgrade dry run, the compatibility check
-# and the upgrade, a changed password and role, then checks from outside and
-# what the role refuses on a running node. Clusters are the cluster and stack
-# scenarios, in VMs.
+# and the upgrade, a changed password and role, then checks from outside after
+# a reboot and what the role refuses on a running node. Clusters are the
+# cluster and stack scenarios.
+#
+# Needs about 5 GB of free memory.
 dependency:
   name: galaxy
 driver:
-  name: docker
+  name: vagrant
+  parallel: false
+  provider:
+    name: virtualbox
 platforms:
   - name: es-rocky9
-    image: rockylinux/rockylinux:9
-    dockerfile: ../resources/Dockerfile.j2
-    pre_build_image: false
-    command: /sbin/init
-    cgroupns_mode: host
-    privileged: false
-    volumes:
-      - /sys/fs/cgroup:/sys/fs/cgroup:rw
-    tmpfs:
-      - /run
-      - /run/lock
-      - /tmp
-    docker_networks:
-      - name: molecule-elasticsearch
-    networks:
-      - name: molecule-elasticsearch
+    box: bento/rockylinux-9
+    memory: 2560
+    cpus: 2
     groups:
       - elasticsearch_standalone
+    interfaces:
+      - network_name: private_network
+        ip: 192.168.62.21
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
   - name: es-ubuntu2604
-    image: ubuntu:26.04
-    dockerfile: ../resources/Dockerfile.j2
-    pre_build_image: false
-    command: /sbin/init
-    cgroupns_mode: host
-    privileged: false
-    volumes:
-      - /sys/fs/cgroup:/sys/fs/cgroup:rw
-    tmpfs:
-      - /run
-      - /run/lock
-      - /tmp
-    networks:
-      - name: molecule-elasticsearch
+    box: bento/ubuntu-26.04
+    memory: 2560
+    cpus: 2
     groups:
       - elasticsearch_standalone
+    interfaces:
+      - network_name: private_network
+        ip: 192.168.62.22
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
 provisioner:
   name: ansible
   env:
@@ -64,6 +54,7 @@ provisioner:
   inventory:
     links:
       group_vars: ../resources/group_vars
+      host_vars: ../resources/host_vars
 verifier:
   name: ansible
 scenario:
@@ -80,3 +71,9 @@ scenario:
     - verify
     - cleanup
     - destroy
+ansible:
+  cfg:
+    ssh_connection:
+      retries: 5
+    defaults:
+      timeout: 60

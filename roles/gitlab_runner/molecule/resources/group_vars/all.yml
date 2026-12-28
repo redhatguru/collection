@@ -9,7 +9,7 @@
 # Both VMs resolve this name to the GitLab VM's private address, so the runner
 # reaches GitLab by the name in its certificate.
 gitlab_runner_test_hostname: "gitlab.molecule.local"
-gitlab_runner_test_gitlab_ip: "10.10.32.11"
+gitlab_runner_test_gitlab_ip: "192.168.61.41"
 
 # --------------------------------------------------------------------------
 # The runner

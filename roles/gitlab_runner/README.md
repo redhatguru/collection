@@ -406,7 +406,6 @@ the role asked for are the tags GitLab holds.
 cd roles/gitlab_runner
 pip install molecule "molecule-plugins[vagrant]" python-vagrant
 ansible-galaxy collection install -r requirements.yml
-export ANSIBLE_LIBRARY="$(python3 -c 'import molecule_plugins, os; print(os.path.join(os.path.dirname(molecule_plugins.__file__), "vagrant", "modules"))')"
 
 molecule test
 ```
