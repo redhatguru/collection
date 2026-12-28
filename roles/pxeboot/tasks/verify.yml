@@ -1,7 +1,4 @@
 ---
-- name: "ALL | Restart the services whose configuration changed"
-  ansible.builtin.meta: flush_handlers
-
 - name: "ALL | Look up the files the clients load over TFTP"
   ansible.builtin.stat:
     path: "{{ pxeboot_tftp_root }}/{{ item }}"

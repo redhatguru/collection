@@ -152,6 +152,11 @@ network card that Windows has a driver for.
 The server needs wimlib for this. It is a package in Debian and Ubuntu, and comes from EPEL on release 9 of RHEL. EPEL has
 no wimlib for release 10, so the role refuses `pxeboot_hirens` there.
 
+The server also needs the kernel module `udf`, the filesystem of the ISO file. Hardening guides such as the CIS benchmarks
+often block it. The role then stops before it changes anything, and leaves your hardening alone. To allow the module,
+remove the line `install udf /bin/true`, `install udf /bin/false` or `blacklist udf` from the files in `/etc/modprobe.d`,
+and from whatever put it there. Otherwise the line comes back, and the medium is not mounted after a restart.
+
 ### Licences
 
 The role downloads every image from the project itself or, for Ultimate Boot CD, from a mirror that the project lists.
@@ -436,6 +441,8 @@ rm -r /var/lib/tftpboot/images/hirens/2.0.2
 | `PXE-E23`, or the bootfile loads but does not start | The bootfile is for the other firmware type |
 | UEFI refuses the bootfile | Secure Boot is on |
 | iPXE says that no DHCP server answered | Try the other `pxeboot_uefi_bootfile`. The network port may also need time (spanning tree). |
+| `unknown filesystem type 'udf'`, or the role stops because of `udf` | `grep -rw udf /etc/modprobe.d`, see [Hiren's BootCD PE](#hirens-bootcd-pe) |
+| A virtual machine restarts or hangs right after an image is loaded | The model of its network card, see [Known limitations](#known-limitations) |
 | Hiren's BootCD PE misses programs | `X:\pxeboot.log` on the client, and the network driver |
 
 Upgrade from version 2 of the collection
@@ -485,6 +492,11 @@ Known limitations
 - Secure Boot has to be off. The iPXE files that the role installs are not signed. iPXE also publishes signed files with a
   shim, but the role does not use them, and whether the images start that way has not been tested.
 - Ultimate Boot CD needs BIOS, or UEFI firmware with a compatibility mode (CSM).
+- BIOS clients with a virtio network card, the default for Linux guests on Proxmox VE, load Memtest86+ and Hiren's
+  BootCD PE but do not start them: the virtual machine restarts or hangs. The combination of virtio and iPXE 2.0.0 causes
+  this. Use the model Intel E1000E instead.
+  Memtest86+ was tested with both models in QEMU. Windows PE has no virtio driver either, so Hiren's BootCD PE would not
+  reach its share.
 - Hiren's BootCD PE cannot be served by release 10 of the RHEL family.
 - Ubuntu keeps the whole ISO file in memory, so it needs a client with much memory. The role lets that file take up to 80%
   of the memory, with a kernel option that Linux has since version 6.18. Older Ubuntu releases ignore the option, and need

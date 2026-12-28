@@ -1,13 +1,23 @@
 ---
-# The versions match the dependencies in galaxy.yml. Change both together.
+# The collections come from GitHub, so that installing them does not depend on Ansible Galaxy. Git has no version ranges:
+# each version is a release tag that has to be within the range in galaxy.yml.
 collections:
-  - name: community.general
-    version: ">=8.0.0"
-  - name: community.crypto
-    version: ">=2.0.0"
-  - name: community.postgresql
-    version: ">=3.0.0"
-  - name: ansible.posix
-    version: ">=1.5.0"
-  - name: kubernetes.core
-    version: ">=3.0.0"
+  - name: https://github.com/ansible-collections/community.general.git
+    type: git
+    version: 14.1.0
+  - name: https://github.com/ansible-collections/community.crypto.git
+    type: git
+    version: 3.7.0
+  - name: https://github.com/ansible-collections/community.postgresql.git
+    type: git
+    version: 5.1.5
+  - name: https://github.com/ansible-collections/ansible.posix.git
+    type: git
+    version: 2.2.2
+  - name: https://github.com/ansible-collections/kubernetes.core.git
+    type: git
+    version: 7.0.0
+  # A dependency of community.crypto, which would otherwise come from Ansible Galaxy
+  - name: https://github.com/ansible-collections/community.library_inventory_filtering.git
+    type: git
+    version: 1.1.5

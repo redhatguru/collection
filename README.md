@@ -31,6 +31,9 @@ Either way, also install the collection's own dependencies:
 ansible-galaxy collection install -r requirements.yml
 ```
 
+This file takes them from GitHub, at fixed release tags, so it needs `git` and works when Ansible Galaxy does not. Install it
+first when you install from source: `ansible-galaxy` then finds the dependencies in place.
+
 ## Roles
 
 | Role | Description | Supported platforms |
