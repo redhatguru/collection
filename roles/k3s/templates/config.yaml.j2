@@ -11,6 +11,9 @@ node-ip: "{{ k3s_node_ip }}"
 {% if k3s_node_external_ip | length > 0 %}
 node-external-ip: "{{ k3s_node_external_ip }}"
 {% endif %}
+{% if k3s_flannel_backend != 'none' and k3s_flannel_effective_iface | length > 0 %}
+flannel-iface: "{{ k3s_flannel_effective_iface }}"
+{% endif %}
 data-dir: "{{ k3s_data_dir }}"
 
 # The shared cluster secret lives in a root-only file of its own, so it is

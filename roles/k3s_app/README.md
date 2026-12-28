@@ -84,6 +84,7 @@ Full list with comments: [`defaults/main.yml`](defaults/main.yml).
 | `k3s_app_manifests` | `[]` | Literal Kubernetes objects |
 | `k3s_app_ingress_class` | `traefik` | IngressClass for generated Ingresses |
 | `k3s_app_ingress_namespace` | `traefik` | Namespace the NetworkPolicies let in |
+| `k3s_app_load_balancer_pool` | `""` | MetalLB pool for applications with their own address |
 | `k3s_app_pod_security_level` | `restricted` | Enforced on every namespace this role creates |
 | `k3s_app_network_policy_enabled` | `true` | Default-deny plus its allow-rules |
 | `k3s_app_api_server_cidr` | `10.43.0.0/16` | Service CIDR, for the opt-in API egress policy |
@@ -123,9 +124,14 @@ k3s_app_applications:
 
     service:
       enabled: true
-      type: ClusterIP
+      type: ClusterIP               # LoadBalancer gives it its own address
       port: 80
       target_port: http
+      load_balancer_ip: 10.10.50.111  # optional; one fixed address
+      address_pool: applications    # optional; any free address in this pool
+      hostname: nginx.example.com   # optional; shown in the DNS report
+      source_ranges: []             # clients allowed in; empty means all
+      external_traffic_policy: Cluster  # Local keeps the client address
       annotations: {}
       extra_ports: []
 
@@ -231,6 +237,67 @@ reason: the stock image runs as root and writes to `/var/cache`, so it cannot
 satisfy the `restricted` standard this role enforces. An application that needs
 a writable path gets an `emptyDir`, not a writable root filesystem.
 
+An address and a DNS name per application
+-----------------------------------------
+
+There are two ways to give an application its own name, and they can be used
+side by side:
+
+| | Behind the ingress | Its own address |
+| --- | --- | --- |
+| Definition | `ingress.host` | `service.type: LoadBalancer` |
+| DNS record | name → the shared Traefik address | name → the application's address |
+| HTTPS | Traefik, with a certificate from cert-manager | the application itself |
+| Use it for | websites and HTTP APIs | other protocols, or a client that needs a fixed IP |
+
+```yaml
+# In the inventory of the cluster: several addresses, in two pools.
+k3s_metallb_address_pools:
+  - name: default                   # the ingress
+    addresses: ["10.10.50.100-10.10.50.110"]
+  - name: applications              # only handed out when asked for
+    addresses: ["10.10.50.111-10.10.50.130"]
+    auto_assign: false
+k3s_traefik_loadbalancer_ip: "10.10.50.100"
+
+k3s_app_load_balancer_pool: applications
+k3s_app_applications:
+  - name: shop                      # shop.example.com -> 10.10.50.100
+    namespace: shop
+    image: {repository: registry.example.com/shop, tag: "1.4.2"}
+    ports: [{name: http, container_port: 8080}]
+    service: {port: 80, target_port: http}
+    ingress: {enabled: true, host: shop.example.com, tls: true, cluster_issuer: letsencrypt}
+
+  - name: mqtt                      # mqtt.example.com -> 10.10.50.111
+    namespace: mqtt
+    image: {repository: registry.example.com/mqtt, tag: "2.0.1"}
+    ports: [{name: mqtts, container_port: 8883}]
+    service:
+      type: LoadBalancer
+      name: mqtts
+      port: 8883
+      target_port: mqtts
+      load_balancer_ip: 10.10.50.111
+      hostname: mqtt.example.com
+      source_ranges: ["10.10.0.0/16"]
+```
+
+The role does not manage DNS. It waits until MetalLB has assigned the address,
+fails when that is not the one asked for, and ends with the records to create:
+
+```text
+mqtt.example.com A 10.10.50.111 -> mqtt/mqtt
+shop.example.com A 10.10.50.100 -> shop/shop
+```
+
+Without `load_balancer_ip` the application gets any free address in the pool.
+Set it for anything that has a DNS record, so the address survives recreating
+the Service. The NetworkPolicy that admits these clients is generated along with
+the others. Restrict them with `source_ranges`, not with the host firewall:
+traffic to a load-balancer address is forwarded to a pod and never reaches the
+host's own rules.
+
 Helm releases
 -------------
 
@@ -277,7 +344,8 @@ The Molecule scenario builds a minimal single-node cluster with the
 infrastructure role's shared converge playbook, then exercises this role
 against it: a Deployment with a ConfigMap, a Secret, environment from that
 Secret, volumes, probes, an Ingress and a custom NetworkPolicy; a StatefulSet
-with a volume claim template; a disabled application that must not be created;
+with a volume claim template; an application on its own load-balancer address;
+a disabled application that must not be created;
 and finally `state: absent` on one of them.
 
 It then verifies that every object exists, that the namespace really enforces
@@ -288,11 +356,13 @@ application's hostname, and that `absent` removed the workload.
 pip install molecule "molecule-plugins[vagrant]" python-vagrant
 ansible-galaxy collection install -r requirements.yml
 
-export ANSIBLE_LIBRARY="$(python3 -c 'import molecule_plugins, os; print(os.path.join(os.path.dirname(molecule_plugins.__file__), "vagrant", "modules"))')"
-
 cd roles/k3s_app
 molecule test
 ```
+
+The scenarios run in VirtualBox through Vagrant, which both have to be
+installed. The VMs use addresses in `192.168.56.0/21`, the only range VirtualBox
+allows for a private network without changing `/etc/vbox/networks.conf`.
 
 License
 -------

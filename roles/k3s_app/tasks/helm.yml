@@ -44,7 +44,7 @@
     kubeconfig: "{{ k3s_app_kubeconfig }}"
     binary_path: "{{ k3s_app_helm_binary }}"
     wait: "{{ k3s_app_wait | bool }}"
-    wait_timeout: "{{ k3s_app_wait_timeout }}s"
+    timeout: "{{ k3s_app_wait_timeout }}s"
   become: true
   loop: "{{ k3s_app_helm_releases }}"
   loop_control:

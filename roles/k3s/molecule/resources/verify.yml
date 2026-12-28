@@ -234,6 +234,30 @@
           - ansible_facts['swaptotal_mb'] | int == 0
         fail_msg: "{{ inventory_hostname }} still has {{ ansible_facts['swaptotal_mb'] }} MB of swap"
 
+    - name: Read the source ranges of the Traefik Service
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - get
+          - service
+          - traefik
+          - --namespace=traefik
+          - --output=jsonpath={.spec.loadBalancerSourceRanges}
+      become: true
+      register: k3s_test_ingress_sources
+      changed_when: false
+      delegate_to: "{{ groups['k8s_control_plane'][0] }}"
+      run_once: true
+
+    - name: Assert the ingress address is limited to the permitted networks
+      ansible.builtin.assert:
+        that:
+          - k3s_firewall_ingress_sources | difference(k3s_test_ingress_sources.stdout | default('[]', true) | from_json) | length == 0
+          - "'0.0.0.0/0' not in k3s_test_ingress_sources.stdout"
+        fail_msg: "Traefik's Service has the source ranges '{{ k3s_test_ingress_sources.stdout }}'"
+      run_once: true
+
     - name: Check the state of the host firewall
       ansible.builtin.command:
         argv: [systemctl, is-active, "{{ 'firewalld' if ansible_facts['os_family'] == 'RedHat' else 'ufw' }}"]
@@ -249,6 +273,20 @@
           The firewall on {{ inventory_hostname }} is
           '{{ k3s_test_firewall.stdout | trim }}'. This role must never
           disable it to make Kubernetes work.
+
+    - name: Collect the firewall rules
+      ansible.builtin.command:
+        argv: "{{ ['firewall-cmd', '--list-ports'] if ansible_facts['os_family'] == 'RedHat' else ['ufw', 'status'] }}"
+      become: true
+      register: k3s_test_firewall_rules
+      changed_when: false
+
+    - name: Assert the Kubernetes API is not open to every source
+      ansible.builtin.assert:
+        that:
+          - k3s_test_firewall_rules.stdout_lines
+            | select('search', '6443/tcp' if ansible_facts['os_family'] == 'RedHat' else '^6443/tcp.*Anywhere') | list | length == 0
+        fail_msg: "{{ k3s_test_firewall_rules.stdout }}"
 
     - name: Check the permissions on the Kubernetes credentials
       ansible.builtin.stat:
@@ -283,6 +321,19 @@
           - "'br_netfilter' in k3s_test_lsmod.stdout"
           - "'overlay' in k3s_test_lsmod.stdout"
         fail_msg: "br_netfilter and overlay must both be loaded"
+
+    # ufw resets this one from its own file when it is enabled or reloaded.
+    - name: Check that the network hardening is still in effect
+      ansible.builtin.command:
+        argv: [sysctl, -n, net.ipv4.conf.all.log_martians]
+      register: k3s_test_log_martians
+      changed_when: false
+
+    - name: Assert the firewall did not undo the network hardening
+      ansible.builtin.assert:
+        that:
+          - k3s_test_log_martians.stdout | trim == '1'
+        fail_msg: "log_martians is {{ k3s_test_log_martians.stdout }}"
 
     - name: Check the sysctl values Kubernetes networking depends on
       ansible.builtin.command:

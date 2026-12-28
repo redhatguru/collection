@@ -17,6 +17,7 @@
   delegate_to: "{{ k3s_init_host }}"
   register: k3s_node_ready_state
   changed_when: false
+  check_mode: false
   retries: "{{ (k3s_wait_timeout | int / 10) | round | int }}"
   delay: 10
   until: k3s_node_ready_state.stdout | default('') == 'True'

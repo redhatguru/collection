@@ -8,12 +8,67 @@
       - "Raw manifests  : {{ k3s_app_manifests | length }}"
       - "Ingress class  : {{ k3s_app_ingress_class }}"
       - "Pod security   : {{ k3s_app_pod_security_level }}"
-      - "Hostnames      : {{ k3s_app_ingress_hosts | join(', ') | default('none', true) }}"
+
+- name: "ALL | Look up the address of every application with its own load balancer"
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Service
+    name: "{{ item.name }}"
+    namespace: "{{ item.namespace }}"
+    kubeconfig: "{{ k3s_app_kubeconfig }}"
+  become: true
+  register: k3s_app_dns_services
+  loop: "{{ k3s_app_load_balanced_applications }}"
+  loop_control:
+    label: "{{ item.namespace }}/{{ item.name }}"
+  when: k3s_app_state == 'present'
+
+# Traefik publishes its own address in the status of each Ingress, shortly
+# after the Ingress is created.
+- name: "ALL | Look up the address of every application behind the ingress"
+  kubernetes.core.k8s_info:
+    api_version: networking.k8s.io/v1
+    kind: Ingress
+    name: "{{ item.name }}"
+    namespace: "{{ item.namespace }}"
+    kubeconfig: "{{ k3s_app_kubeconfig }}"
+  become: true
+  register: k3s_app_dns_ingresses
+  retries: 6
+  delay: 5
+  until: >-
+    ansible_check_mode
+    or (k3s_app_dns_ingresses.resources | default([{}], true) | first).status.loadBalancer.ingress | default([]) | length > 0
+  failed_when: false
+  loop: "{{ k3s_app_ingress_applications }}"
+  loop_control:
+    label: "{{ item.namespace }}/{{ item.name }}"
+  when: k3s_app_state == 'present'
+
+- name: "ALL | Print the DNS records for applications with their own address"
+  ansible.builtin.debug:
+    msg: "{{ k3s_app_dns_name }} A {{ k3s_app_dns_address }} -> {{ item.item.namespace }}/{{ item.item.name }}"
   vars:
-    k3s_app_ingress_hosts: >-
-      {{ k3s_app_enabled_applications | selectattr('ingress', 'defined')
-         | map(attribute='ingress') | selectattr('enabled', 'defined') | selectattr('enabled')
-         | map(attribute='host') | list }}
+    k3s_app_dns_name: "{{ item.item.service.hostname | default('(service.hostname not set)') }}"
+    k3s_app_dns_address: >-
+      {{ ((item.resources | default([{}], true) | first).status.loadBalancer.ingress
+          | default([{}], true) | first).ip | default('(no address yet)') }}
+  loop: "{{ k3s_app_dns_services.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.namespace }}/{{ item.item.name }}"
+  when: item is not skipped
+
+- name: "ALL | Print the DNS records for applications behind the ingress"
+  ansible.builtin.debug:
+    msg: "{{ item.item.ingress.host }} A {{ k3s_app_dns_address }} -> {{ item.item.namespace }}/{{ item.item.name }}"
+  vars:
+    k3s_app_dns_address: >-
+      {{ ((item.resources | default([{}], true) | first).status.loadBalancer.ingress
+          | default([{}], true) | first).ip | default('(no address yet)') }}
+  loop: "{{ k3s_app_dns_ingresses.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.namespace }}/{{ item.item.name }}"
+  when: item is not skipped
 
 - name: "ALL | Collect the state of the deployed applications for the debug report"
   kubernetes.core.k8s_info:

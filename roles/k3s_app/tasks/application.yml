@@ -97,3 +97,12 @@
   when:
     - k3s_app_state == 'present'
     - k3s_app_wait | bool
+
+# Skipped in a dry run, where the Service may not exist yet.
+- name: "ALL | Verify the application's own load-balancer address"
+  ansible.builtin.include_tasks: load-balancer-address.yml
+  when:
+    - k3s_app_has_load_balancer | bool
+    - k3s_app_state == 'present'
+    - k3s_app_wait | bool
+    - not ansible_check_mode

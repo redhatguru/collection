@@ -20,6 +20,29 @@
   tags: preflight
   when: k3s_preflight_enabled | bool
 
+- name: "ALL | Determine which K3s release the nodes already run"
+  ansible.builtin.include_tasks: detect-running-release.yml
+  tags: always
+
+# Nearly every later step reads a file, unit or binary that an earlier one
+# creates, and a dry run creates nothing.
+- name: "ALL | Explain why a dry run stops here on a node without K3s"
+  ansible.builtin.debug:
+    msg: >-
+      K3s is not installed on {{ inventory_hostname }}, so check mode can only
+      verify the preflight checks for it.
+  tags: always
+  when:
+    - ansible_check_mode
+    - not k3s_service_pre_existing | bool
+
+- name: "ALL | End the dry run on a node without K3s"
+  ansible.builtin.meta: end_host
+  tags: always
+  when:
+    - ansible_check_mode
+    - not k3s_service_pre_existing | bool
+
 - name: "ALL | Prepare the operating system for Kubernetes"
   ansible.builtin.include_tasks: os.yml
   tags: os
@@ -144,7 +167,7 @@
 # Opt-in twice over: this never runs in a normal play, only with --tags
 # upgrade, and only once k3s_upgrade_enabled has been set as well. The
 # one-node-at-a-time ordering is a play-level concern (serial: 1), which
-# upgrade.yml asserts is in place — see playbooks/upgrade.yml.
+# upgrade.yml asserts is in place — see examples/k3s/upgrade.yml.
 - name: "ALL | Perform a controlled rolling upgrade of this node"
   ansible.builtin.include_tasks: upgrade.yml
   tags: [upgrade, never]

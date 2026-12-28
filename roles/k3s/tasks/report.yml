@@ -27,6 +27,7 @@
   become: true
   register: k3s_report_state
   changed_when: false
+  check_mode: false
   loop:
     - nodes
     - pods

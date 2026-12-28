@@ -1,0 +1,31 @@
+---
+- name: "ALL | Wait for the application's own load-balancer address"
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Service
+    name: "{{ k3s_app_item.name }}"
+    namespace: "{{ k3s_app_item.namespace }}"
+    kubeconfig: "{{ k3s_app_kubeconfig }}"
+  become: true
+  register: k3s_app_service_address
+  retries: 12
+  delay: 5
+  until: (k3s_app_service_address.resources | first).status.loadBalancer.ingress | default([]) | length > 0
+  failed_when: false
+
+- name: "ALL | Ensure the application was given the address it asked for"
+  ansible.builtin.assert:
+    that:
+      - k3s_app_assigned_address | length > 0
+      - k3s_app_item.service.load_balancer_ip | default(k3s_app_assigned_address) == k3s_app_assigned_address
+    fail_msg: >-
+      {{ k3s_app_item.namespace }}/{{ k3s_app_item.name }} asked for
+      {{ k3s_app_item.service.load_balancer_ip | default('any free address') }}
+      and has {{ k3s_app_assigned_address | default('none', true) }}. The address
+      has to be in a MetalLB pool (k3s_metallb_address_pools) and not be used by
+      another Service. `kubectl describe service` shows MetalLB's reason.
+    quiet: true
+  vars:
+    k3s_app_assigned_address: >-
+      {{ ((k3s_app_service_address.resources | default([{}], true) | first).status.loadBalancer.ingress
+          | default([{}], true) | first).ip | default('') }}

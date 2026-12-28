@@ -141,6 +141,40 @@
         network_policy:
           enabled: true
 
+      # Its own address next to the ingress one, with no Ingress at all. The
+      # pool is not auto-assigned, so it only works when asked for by name.
+      - name: direct
+        namespace: app-direct
+        enabled: true
+        image:
+          repository: nginxinc/nginx-unprivileged
+          tag: "1.27-alpine"
+        ports:
+          - name: http
+            container_port: 8080
+        service:
+          type: LoadBalancer
+          port: 80
+          target_port: http
+          address_pool: applications
+          load_balancer_ip: "{{ k3s_test_subnet_prefix }}.112"
+          hostname: direct.example.local
+        volumes:
+          - name: cache
+            emptyDir: {}
+          - name: run
+            emptyDir: {}
+        volume_mounts:
+          - name: cache
+            mountPath: /var/cache/nginx
+          - name: run
+            mountPath: /tmp
+        readiness_probe:
+          httpGet:
+            path: /
+            port: http
+          initialDelaySeconds: 3
+
       # Disabled, to prove an application can be switched off without being
       # silently deleted.
       - name: never-deployed

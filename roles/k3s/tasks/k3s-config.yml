@@ -1,6 +1,24 @@
 ---
-- name: "ALL | Resolve which K3s release this run installs"
+- name: "ALL | Resolve which K3s release a new cluster gets"
   ansible.builtin.include_tasks: resolve-k3s-release.yml
+  when: k3s_cluster_release | length == 0
+
+- name: "ALL | Keep the release the existing cluster runs"
+  ansible.builtin.set_fact:
+    k3s_release: "{{ k3s_cluster_release }}"
+  when: k3s_cluster_release | length > 0
+
+- name: "ALL | Report that the requested release needs a deliberate upgrade"
+  ansible.builtin.debug:
+    msg: >-
+      The cluster runs {{ k3s_cluster_release }} and k3s_version asks for
+      {{ k3s_version }}. This run does not change the release: use
+      examples/k3s/upgrade.yml for that.
+  run_once: true
+  when:
+    - k3s_cluster_release | length > 0
+    - k3s_version | length > 0
+    - k3s_version != k3s_cluster_release
 
 - name: "ALL | Ensure the K3s configuration directory exists and is root-only"
   ansible.builtin.file:

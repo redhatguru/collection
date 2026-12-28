@@ -65,6 +65,38 @@
          | map(attribute='ingress') | selectattr('enabled', 'defined')
          | selectattr('enabled') | list }}
 
+- name: "ALL | Ensure every application with its own address is fully specified"
+  ansible.builtin.assert:
+    that:
+      - item.service.port is defined
+      - item.service.load_balancer_ip is not defined
+        or item.service.load_balancer_ip is match('^[0-9]{1,3}([.][0-9]{1,3}){3}$')
+      - item.service.external_traffic_policy | default('Cluster') in ['Cluster', 'Local']
+    fail_msg: >-
+      {{ item.namespace }}/{{ item.name }} has service.type LoadBalancer. It
+      needs service.port, service.load_balancer_ip has to be one IPv4 address
+      when set, and service.external_traffic_policy is 'Cluster' or 'Local'.
+    quiet: true
+  loop: "{{ k3s_app_load_balanced_applications }}"
+  loop_control:
+    label: "{{ item.namespace }}/{{ item.name }}"
+
+- name: "ALL | Ensure no address is requested twice"
+  ansible.builtin.assert:
+    that:
+      - k3s_app_requested_addresses | length == k3s_app_requested_addresses | unique | length
+    fail_msg: >-
+      The same load-balancer address is requested more than once:
+      {{ k3s_app_requested_addresses | join(', ') }}. Every application needs
+      its own, and the ingress address (k3s_traefik_loadbalancer_ip) belongs to
+      Traefik.
+    quiet: true
+  vars:
+    k3s_app_requested_addresses: >-
+      {{ (k3s_app_load_balanced_applications | map(attribute='service')
+          | selectattr('load_balancer_ip', 'defined') | map(attribute='load_balancer_ip') | list
+          + [k3s_traefik_loadbalancer_ip | default('')]) | reject('equalto', '') | list }}
+
 - name: "ALL | Ensure every Helm release names a chart and a namespace"
   ansible.builtin.assert:
     that:

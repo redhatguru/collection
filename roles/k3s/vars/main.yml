@@ -156,6 +156,32 @@ k3s_firewall_trusted_networks: >-
 
 k3s_firewall_node_sources: "{{ k3s_cluster_node_addresses }}"
 
+# Flannel uses the interface of the default route unless told otherwise. On a
+# node with several interfaces that can be another one than k3s_node_ip is on,
+# where the other nodes and the firewall rules do not expect the traffic. Empty
+# when flannel's own choice is right, so that config.yaml stays as it was.
+k3s_flannel_node_iface: >-
+  {{ ansible_facts['interfaces'] | default([])
+     | map('replace', '-', '_') | map('extract', ansible_facts)
+     | selectattr('ipv4.address', 'defined')
+     | selectattr('ipv4.address', 'equalto', k3s_node_ip)
+     | map(attribute='device') | first | default('') }}
+k3s_flannel_effective_iface: >-
+  {{ k3s_flannel_iface if k3s_flannel_iface | length > 0
+     else (k3s_flannel_node_iface if k3s_flannel_node_iface != ansible_facts['default_ipv4']['interface'] | default('') else '') }}
+
+# Source ranges of Traefik's Service. The cluster's own nodes and pods keep
+# access, as they do in the host firewall. Kubernetes only accepts CIDRs, so a
+# single address gets /32.
+k3s_traefik_source_ranges: >-
+  {{ (k3s_firewall_ingress_sources + k3s_firewall_node_sources + k3s_firewall_trusted_networks)
+     | map('regex_replace', '^([0-9.]+)$', '\1/32') | unique | list
+     if k3s_firewall_ingress_sources | length > 0 else [] }}
+
+# Address this node sees the Ansible connection come from. Empty on a local
+# connection.
+k3s_preflight_ssh_client: "{{ (ansible_facts['env'] | default({})).get('SSH_CLIENT', '').split() | first | default('') }}"
+
 # CNI interfaces whose traffic bypasses the host firewall entirely.
 k3s_firewall_trusted_interfaces: >-
   {{ ['cni0']
