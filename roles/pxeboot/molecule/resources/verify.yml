@@ -143,6 +143,40 @@
         pxeboot_http_enabled: true
       when: not (ansible_facts['os_family'] == 'RedHat' and ansible_facts['distribution_major_version'] | int >= 10)
 
+    - name: Ensure nginx uses its new configuration when the run stops at an image
+      block:
+        - name: Replace the configuration of nginx
+          ansible.builtin.copy:
+            content: |
+              events {}
+              http {
+                server {
+                  listen {{ pxeboot_http_port | default(80) }};
+                  return 404;
+                }
+              }
+            dest: /etc/nginx/nginx.conf
+            owner: root
+            group: root
+            mode: "0644"
+
+        - name: Load the replaced configuration
+          ansible.builtin.systemd:
+            name: nginx
+            state: restarted
+
+        - name: Run the role with an image that cannot be downloaded
+          ansible.builtin.include_role:
+            name: pxeboot
+          vars:
+            pxeboot_memtest: true
+            pxeboot_memtest_version: "0"
+            pxeboot_memtest_url: "file:///nonexistent.zip"
+      rescue:
+        - name: Load the directory of the images
+          ansible.builtin.uri:
+            url: "http://{{ pxeboot_test_ip }}:{{ pxeboot_http_port | default(80) }}/images/"
+
 - name: Verify the servers from a client
   hosts: pxeboot-ubuntu2604:pxeboot-images-ubuntu
   become: true

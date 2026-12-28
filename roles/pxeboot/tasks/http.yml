@@ -41,3 +41,7 @@
     enabled: true
   become: true
   when: not ansible_check_mode or 'nginx.service' in ansible_facts['services'] | default({})
+
+- name: "ALL | Ensure nginx uses its new configuration"
+  # Not at the end of the play: a run that stops at an image would skip the restart, and the next run sees no change.
+  ansible.builtin.meta: flush_handlers

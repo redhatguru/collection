@@ -16,3 +16,6 @@
     state: started
     enabled: true
   become: true
+
+- name: "ALL | Ensure dnsmasq uses its new configuration"
+  ansible.builtin.meta: flush_handlers

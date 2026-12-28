@@ -142,3 +142,4 @@ releases:
       bugfixes:
         - pxeboot - The report shows the address of pxeboot_interface instead of that of the default route.
         - pxeboot - Running a part of the role with tags works.
+        - pxeboot - Restart a service right after its configuration changes, so that a run that stops at a download does not leave the old configuration active.
