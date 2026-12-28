@@ -442,6 +442,7 @@ rm -r /var/lib/tftpboot/images/hirens/2.0.2
 | UEFI refuses the bootfile | Secure Boot is on |
 | iPXE says that no DHCP server answered | Try the other `pxeboot_uefi_bootfile`. The network port may also need time (spanning tree). |
 | `unknown filesystem type 'udf'`, or the role stops because of `udf` | `grep -rw udf /etc/modprobe.d`, see [Hiren's BootCD PE](#hirens-bootcd-pe) |
+| A virtual machine restarts or hangs right after an image is loaded | The model of its network card, see [Known limitations](#known-limitations) |
 | Hiren's BootCD PE misses programs | `X:\pxeboot.log` on the client, and the network driver |
 
 Upgrade from version 2 of the collection
@@ -491,6 +492,11 @@ Known limitations
 - Secure Boot has to be off. The iPXE files that the role installs are not signed. iPXE also publishes signed files with a
   shim, but the role does not use them, and whether the images start that way has not been tested.
 - Ultimate Boot CD needs BIOS, or UEFI firmware with a compatibility mode (CSM).
+- BIOS clients with a virtio network card, the default for Linux guests on Proxmox VE, load Memtest86+ and Hiren's
+  BootCD PE but do not start them: the virtual machine restarts or hangs. The combination of virtio and iPXE 2.0.0 causes
+  this. Use the model Intel E1000E instead.
+  Memtest86+ was tested with both models in QEMU. Windows PE has no virtio driver either, so Hiren's BootCD PE would not
+  reach its share.
 - Hiren's BootCD PE cannot be served by release 10 of the RHEL family.
 - Ubuntu keeps the whole ISO file in memory, so it needs a client with much memory. The role lets that file take up to 80%
   of the memory, with a kernel option that Linux has since version 6.18. Older Ubuntu releases ignore the option, and need
