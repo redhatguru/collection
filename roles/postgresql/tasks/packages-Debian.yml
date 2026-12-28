@@ -11,16 +11,18 @@
   become: true
   notify: "ALL | Restart PostgreSQL so the running server matches its packages and configuration"
 
-- name: "DEBIAN | Ensure the packages extensions need are installed"
-  ansible.builtin.apt:
-    name: "{{ postgresql_extra_packages }}"
-    state: present
-  become: true
-  when: postgresql_extra_packages | length > 0
-
 - name: "DEBIAN | Ensure the PostgreSQL packages are {{ 'held at their installed release' if postgresql_package_hold | bool else 'not held' }}"
   ansible.builtin.dpkg_selections:
     name: "{{ item }}"
     selection: "{{ 'hold' if postgresql_package_hold | bool else 'install' }}"
   become: true
   loop: "{{ postgresql_packages }}"
+
+# After the hold, which keeps an extension built against another minor release
+# from moving the server past the one that was asked for.
+- name: "DEBIAN | Ensure the packages extensions need are installed"
+  ansible.builtin.apt:
+    name: "{{ postgresql_extra_packages }}"
+    state: present
+  become: true
+  when: postgresql_extra_packages | length > 0

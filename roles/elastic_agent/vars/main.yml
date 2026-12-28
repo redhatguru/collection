@@ -31,7 +31,7 @@ elastic_agent_package_spec: >-
 
 elastic_agent_installed_version: >-
   {{ (ansible_facts['packages'][elastic_agent_package_name] | default([]) | first | default({})).version | default('')
-     | regex_search('[0-9]+\\.[0-9]+\\.[0-9]+') | default('', true) }}
+     | regex_search('[0-9]+\.[0-9]+\.[0-9]+') | default('', true) }}
 
 # --------------------------------------------------------------------------
 # Paths

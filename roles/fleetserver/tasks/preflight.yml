@@ -135,6 +135,8 @@
 
 # Elastic: Elasticsearch at the same or a later release than Fleet Server,
 # and so is Kibana, whose Fleet plugin manages it.
+# A dry run of the whole stack's upgrade leaves the components before this one
+# on their old release. Its compatibility check has compared the targets.
 - name: "ALL | Ensure Fleet Server is not newer than Elasticsearch or Kibana"
   ansible.builtin.assert:
     that:
@@ -147,6 +149,9 @@
       {{ fleetserver_version }}. Fleet Server has to be on the same major
       release and not newer than either. Upgrade them first.
     quiet: true
+  when: >-
+    not (ansible_check_mode and fleetserver_upgrading | default(false) | bool
+         and hostvars['localhost']['elasticsearch_upgrade_compatibility_passed'] | default(false) | bool)
   vars:
     fleetserver_elasticsearch_running: "{{ fleetserver_preflight_versions.results[0].json.version.number }}"
     fleetserver_kibana_running: "{{ fleetserver_preflight_versions.results[1].json.version.number }}"

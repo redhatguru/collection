@@ -11,13 +11,6 @@
   register: postgresql_packages_installed
   notify: "ALL | Restart PostgreSQL so the running server matches its packages and configuration"
 
-- name: "RHEL | Ensure the packages extensions need are installed"
-  ansible.builtin.dnf:
-    name: "{{ postgresql_extra_packages }}"
-    state: present
-  become: true
-  when: postgresql_extra_packages | length > 0
-
 # A lock names one exact release, so it has to be replaced for the new release
 # to be what the next task locks.
 - name: "RHEL | Ensure no lock is left on the previous PostgreSQL release"
@@ -33,3 +26,12 @@
     state: present
   become: true
   when: postgresql_package_hold | bool
+
+# After the lock, which keeps an extension built against another minor release
+# from moving the server past the one that was asked for.
+- name: "RHEL | Ensure the packages extensions need are installed"
+  ansible.builtin.dnf:
+    name: "{{ postgresql_extra_packages }}"
+    state: present
+  become: true
+  when: postgresql_extra_packages | length > 0

@@ -34,7 +34,9 @@
 - name: Check the stack can be upgraded, and work out the order of the nodes
   hosts: elasticsearch_cluster
   any_errors_fatal: true
-  gather_facts: false
+  # The check runs once for all nodes, and Ansible would then hand the Python it
+  # found on that node to the others, which may run another operating system.
+  gather_facts: true
 
   tasks:
     - name: "ALL | Check the compatibility of the upgrade before anything is touched"

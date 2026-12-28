@@ -1,12 +1,12 @@
 ---
 - name: "ALL | Ensure only a database's own users may connect to it"
   community.postgresql.postgresql_privs:
-    db: "{{ item.name }}"
+    login_db: "{{ item.name }}"
     type: database
     objs: "{{ item.name }}"
     privs: CONNECT
     roles: PUBLIC
-    port: "{{ postgresql_port | int }}"
+    login_port: "{{ postgresql_port | int }}"
     state: absent
   become: true
   become_user: postgres
@@ -18,12 +18,12 @@
 
 - name: "ALL | Ensure each user has all privileges on its database"
   community.postgresql.postgresql_privs:
-    db: "{{ item.0.name }}"
+    login_db: "{{ item.0.name }}"
     type: database
     objs: "{{ item.0.name }}"
     privs: ALL
     roles: "{{ item.1.user }}"
-    port: "{{ postgresql_port | int }}"
+    login_port: "{{ postgresql_port | int }}"
     state: present
   become: true
   become_user: postgres
@@ -36,12 +36,12 @@
 # owner, so database privileges alone leave a user unable to create a table.
 - name: "ALL | Ensure each user has all privileges on the public schema"
   community.postgresql.postgresql_privs:
-    db: "{{ item.0.name }}"
+    login_db: "{{ item.0.name }}"
     type: schema
     objs: public
     privs: ALL
     roles: "{{ item.1.user }}"
-    port: "{{ postgresql_port | int }}"
+    login_port: "{{ postgresql_port | int }}"
     state: present
   become: true
   become_user: postgres

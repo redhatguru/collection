@@ -110,12 +110,18 @@
 
 # Elastic: Fleet Server at the same or a later release than the agents that
 # enroll with it, and Kibana, whose Fleet manages them, as well.
+# A dry run of the whole stack's upgrade leaves the components before this one
+# on their old release. Its compatibility check has compared the targets.
 - name: "ALL | Ensure a Fleet Server is online and the agent is not newer than it or Kibana"
   ansible.builtin.assert:
     that:
       - elastic_agent_fleet_server_versions | length > 0
-      - elastic_agent_version is version(elastic_agent_fleet_server_versions | community.general.version_sort | first, '<=')
-      - elastic_agent_version is version(elastic_agent_preflight_fleet.results[0].json.version.number, '<=')
+      - >-
+        elastic_agent_upgrade_planned | bool
+        or elastic_agent_version is version(elastic_agent_fleet_server_versions | community.general.version_sort | first, '<=')
+      - >-
+        elastic_agent_upgrade_planned | bool
+        or elastic_agent_version is version(elastic_agent_preflight_fleet.results[0].json.version.number, '<=')
     fail_msg: >-
       Kibana runs {{ elastic_agent_preflight_fleet.results[0].json.version.number }},
       the online Fleet Servers run
@@ -124,6 +130,9 @@
       needs an online Fleet Server, and may not be newer than it or Kibana.
     quiet: true
   vars:
+    elastic_agent_upgrade_planned: >-
+      {{ ansible_check_mode and elastic_agent_upgrading | default(false) | bool
+         and hostvars['localhost']['elasticsearch_upgrade_compatibility_passed'] | default(false) | bool }}
     elastic_agent_fleet_server_versions: >-
       {{ elastic_agent_preflight_fleet.results[1].json['items']
          | selectattr('status', 'equalto', 'online') | map(attribute='agent.version') | unique | list }}

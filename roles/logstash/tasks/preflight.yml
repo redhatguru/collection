@@ -130,6 +130,8 @@
       elasticsearch role, or check the password.
     quiet: true
 
+# A dry run of the whole stack's upgrade leaves the components before this one
+# on their old release. Its compatibility check has compared the targets.
 - name: "ALL | Ensure Logstash's release is compatible with the cluster's"
   ansible.builtin.assert:
     that:
@@ -141,5 +143,8 @@
       the same major release as Elasticsearch, and not newer. Upgrade
       Elasticsearch first.
     quiet: true
+  when: >-
+    not (ansible_check_mode and logstash_upgrading | default(false) | bool
+         and hostvars['localhost']['elasticsearch_upgrade_compatibility_passed'] | default(false) | bool)
   vars:
     logstash_elasticsearch_running_version: "{{ logstash_preflight_elasticsearch.json.version.number }}"

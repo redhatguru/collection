@@ -3,6 +3,8 @@
 # address over TLS, which release it reports, and whether it reached
 # Elasticsearch. Nothing here asks the role what it did.
 
+# Until it can check credentials, Kibana answers as it does an anonymous
+# request: "available", without the release and the details checked below.
 - name: "ALL | Wait for Kibana to report itself available"
   ansible.builtin.uri:
     url: "{{ kibana_api_url }}/api/status"
@@ -16,6 +18,7 @@
   until: >-
     kibana_validate_status.status == 200
     and kibana_validate_status.json.status.overall.level == 'available'
+    and kibana_validate_status.json.version is defined
   retries: "{{ kibana_validate_retries | int }}"
   delay: "{{ kibana_validate_delay | int }}"
   check_mode: false
