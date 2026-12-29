@@ -179,6 +179,14 @@ pxeboot_rescuezilla_url: "https://github.com/rescuezilla/rescuezilla/releases/do
 pxeboot_rescuezilla_checksum: "sha256:20dfdad31d3da56b8dd3978159721f19071916f65e123003a850fdecec85ae3f"
 pxeboot_rescuezilla_kernel_args: ""
 
+# Proxmox VE installer
+pxeboot_proxmox: false
+pxeboot_proxmox_category: Hypervisor
+pxeboot_proxmox_version: "9.3-1"
+pxeboot_proxmox_url: "https://enterprise.proxmox.com/iso/proxmox-ve_{{ pxeboot_proxmox_version }}.iso"
+pxeboot_proxmox_checksum: "sha256:cc4fc97b9ac3a5712ad5b665195753571923a18e11f5c2ebb113fdc29a50bd36"
+pxeboot_proxmox_kernel_args: ""
+
 # Ultimate Boot CD. It has no UEFI support. The project publishes through mirrors, so another mirror may be faster.
 pxeboot_ultimatebootcd: false
 pxeboot_ultimatebootcd_category: Troubleshooting

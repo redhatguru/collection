@@ -3,8 +3,9 @@ pxeboot
 
 Sets up a PXE server that starts computers from the network, with one menu for legacy BIOS and UEFI clients. You choose
 with variables what the menu offers: Ubuntu, Rocky Linux, AlmaLinux, Kali Linux, Parrot Security, Memtest86+, Hiren's
-BootCD PE, SystemRescue, Ultimate Boot CD, Clonezilla and Rescuezilla. The role works with the DHCP server you already
-have, or runs one itself. It ends with a report that tells what is installed and which options your DHCP server needs.
+BootCD PE, SystemRescue, Ultimate Boot CD, Clonezilla, Rescuezilla and Proxmox VE. The role works with the DHCP server
+you already have, or runs one itself. It ends with a report that tells what is installed and which options your DHCP
+server needs.
 
 Everything optional is off by default. A run without variables sets up the bootloaders and an empty menu.
 
@@ -63,6 +64,7 @@ Requirements
 | SystemRescue | 1.5 GB | 4 GB |
 | Clonezilla Live | 0.5 GB | 2 GB |
 | Rescuezilla | 1.7 GB | 4 GB |
+| Proxmox VE | 1.8 GB | 8 GB, because the ISO file is kept in memory. BIOS clients can do with 6 GB. |
 | Ultimate Boot CD | 0.8 GB | 1 GB |
 
 The role replaces `/etc/dnsmasq.conf` and `/etc/nginx/nginx.conf`. Do not use it on a host where dnsmasq or nginx has
@@ -144,6 +146,7 @@ Choose the boot images
 | `pxeboot_systemrescue` | [SystemRescue](https://www.system-rescue.org/) | yes | yes | The same as Parrot Security |
 | `pxeboot_clonezilla` | [Clonezilla](https://clonezilla.org/) live | yes | yes | The same as Parrot Security |
 | `pxeboot_rescuezilla` | [Rescuezilla](https://rescuezilla.com/) | yes | yes | Kernel and initrd, which download the ISO file into memory |
+| `pxeboot_proxmox` | [Proxmox VE](https://www.proxmox.com/en/products/proxmox-virtual-environment/overview) installer | yes | yes | Kernel and initrd, with the ISO file added to the initrd |
 | `pxeboot_ultimatebootcd` | [Ultimate Boot CD](https://www.ultimatebootcd.com/) | yes | no | iPXE offers the ISO file as a network CD-ROM drive |
 
 Set a variable to `true` to add an image, and to `false` to remove it from the menu. Removing an image from the menu does
@@ -203,6 +206,16 @@ the role gets the current one, and checks it against the list of checksums at th
 installer says that it finds no kernel modules.
 
 Parrot Security starts as a live desktop. The client first loads the whole filesystem into memory, which takes a while.
+
+### Proxmox VE
+
+This entry starts the graphical installer, and erases nothing until you confirm it there. Everything it installs is in the
+ISO file on this server, so the clients need no internet access. For the installer in text mode, add its kernel argument:
+
+```yaml
+pxeboot_proxmox: true
+pxeboot_proxmox_kernel_args: proxtui
+```
 
 ### Hiren's BootCD PE
 
@@ -415,7 +428,7 @@ then the whole role.
 | `pxeboot_ipxe_iso_checksum` | of 2.0.0 | Checksum of `ipxe.iso` |
 | `pxeboot_menu_title` | `PXE Boot Menu` | Title of the menu |
 | `pxeboot_menu_timeout` | `30` | Seconds before the default starts. `0` waits for a choice. |
-| `pxeboot_menu_default` | `local` | `local`, or the name of an enabled image: `memtest`, `hirens`, `ubuntu`, `ubuntu2404`, `rocky10`, `rocky9`, `almalinux10`, `almalinux9`, `kali`, `parrot`, `systemrescue`, `clonezilla`, `rescuezilla` or `ultimatebootcd`. UEFI clients use `local` instead of `ultimatebootcd`. |
+| `pxeboot_menu_default` | `local` | `local`, or the name of an enabled image: `memtest`, `hirens`, `ubuntu`, `ubuntu2404`, `rocky10`, `rocky9`, `almalinux10`, `almalinux9`, `kali`, `parrot`, `systemrescue`, `clonezilla`, `rescuezilla`, `proxmox` or `ultimatebootcd`. UEFI clients use `local` instead of `ultimatebootcd`. |
 | `pxeboot_menu_background` | `menu.png` | PNG file behind the menu, on the Ansible controller. The default comes with the role; empty shows only colors. |
 | `pxeboot_menu_color_text` | `"#e6ebf2"` | Text |
 | `pxeboot_menu_color_accent` | `"#2dbeaa"` | Shortcut keys and countdown, only for BIOS clients |
@@ -523,6 +536,12 @@ then the whole role.
 | `pxeboot_rescuezilla_url` | release page on GitHub | Location of the ISO file |
 | `pxeboot_rescuezilla_checksum` | of 2.6.2 | Checksum of the ISO file |
 | `pxeboot_rescuezilla_kernel_args` | `""` | Extra kernel arguments, for example `nomodeset` |
+| `pxeboot_proxmox` | `false` | Offer the Proxmox VE installer |
+| `pxeboot_proxmox_category` | `Hypervisor` | Submenu, or empty for the main menu |
+| `pxeboot_proxmox_version` | `"9.3-1"` | Release |
+| `pxeboot_proxmox_url` | enterprise.proxmox.com | Location of the ISO file |
+| `pxeboot_proxmox_checksum` | of 9.3-1 | Checksum of the ISO file |
+| `pxeboot_proxmox_kernel_args` | `""` | Extra kernel arguments, for example `proxtui` for the installer in text mode |
 | `pxeboot_ultimatebootcd` | `false` | Offer Ultimate Boot CD |
 | `pxeboot_ultimatebootcd_category` | `Troubleshooting` | Submenu, or empty for the main menu |
 | `pxeboot_ultimatebootcd_version` | `"5.3.9"` | Release |
@@ -645,6 +664,7 @@ version 3.0.0 of the collection, which had another menu:
 | SystemRescue 13.04 | command line | command line |
 | Clonezilla Live 3.3.5-12 | first page | first page |
 | Rescuezilla 2.6.2 | desktop and the program | desktop and the program |
+| Proxmox VE 9.3-1 | first page of the installer | first page of the installer |
 | Ultimate Boot CD 5.3.9 | menu and FreeDOS | not supported |
 | Boot from the local disk | works | works |
 | Internal DHCP, proxy-DHCP | works | works |
@@ -674,8 +694,8 @@ Known limitations
 - Hiren's BootCD PE cannot be served by release 10 of the RHEL family.
 - Ubuntu keeps the whole ISO file in memory, so it needs a client with much memory. The role lets that file take up to 80%
   of the memory, with a kernel option that Linux has since version 6.18. Older Ubuntu releases ignore the option, and need
-  more than twice the size of the ISO file.
-- Parrot Security, SystemRescue, Clonezilla and Rescuezilla are kept in memory as well.
+  more than twice the size of the ISO file. Proxmox VE uses the same option.
+- Parrot Security, SystemRescue, Clonezilla, Rescuezilla and the ISO file of Proxmox VE are kept in memory as well.
 - 32-bit UEFI and ARM clients are not supported.
 - TFTP, HTTP and the SMB share have no password. Everybody in the network can read the images. Use a separate network when
   that matters.

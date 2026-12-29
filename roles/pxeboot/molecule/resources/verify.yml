@@ -49,6 +49,7 @@
         pxeboot_systemrescue: true
         pxeboot_clonezilla: true
         pxeboot_rescuezilla: true
+        pxeboot_proxmox: true
         pxeboot_ultimatebootcd: true
       when: pxeboot_test_all_images | default(false)
 

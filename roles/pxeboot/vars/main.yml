@@ -223,6 +223,28 @@ pxeboot_images:
       - "rescuezilla/{{ pxeboot_rescuezilla_version }}/media/casper/vmlinuz"
       - "rescuezilla/{{ pxeboot_rescuezilla_version }}/media/casper/initrd.lz"
       - "rescuezilla/{{ pxeboot_rescuezilla_version }}/rescuezilla.iso"
+  - id: proxmox
+    label: Install Proxmox VE
+    version: "{{ pxeboot_proxmox_version }}"
+    enabled: "{{ pxeboot_proxmox | bool }}"
+    category: "{{ pxeboot_proxmox_category | trim }}"
+    firmware: [bios, uefi]
+    recipe: live
+    url: "{{ pxeboot_proxmox_url }}"
+    checksum: "{{ pxeboot_proxmox_checksum }}"
+    path: "proxmox/{{ pxeboot_proxmox_version }}"
+    kernel: boot/linux26
+    initrd: boot/initrd.img
+    # The installer looks for its medium at this place in the initrd
+    initrd_iso: /proxmox.iso
+    # The ISO file does not fit in the root file system in memory at its default size, even on a client with 6 GB
+    kernel_args: >-
+      ro ramdisk_size=16777216 rw quiet splash=silent initramfs_options=size=80%
+      {{ pxeboot_proxmox_kernel_args }}
+    files:
+      - "proxmox/{{ pxeboot_proxmox_version }}/media/boot/linux26"
+      - "proxmox/{{ pxeboot_proxmox_version }}/media/boot/initrd.img"
+      - "proxmox/{{ pxeboot_proxmox_version }}/proxmox.iso"
   - id: ultimatebootcd
     label: Ultimate Boot CD
     version: "{{ pxeboot_ultimatebootcd_version }}"

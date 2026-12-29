@@ -1,6 +1,6 @@
 ---
-# Every boot image. Downloads about 36 GB per server. Set PXEBOOT_TEST_MIRROR to the URL of a directory to download the
-# large files only once. It holds the eight ISO files under their original names, and the images directories of the
+# Every boot image. Downloads about 38 GB per server. Set PXEBOOT_TEST_MIRROR to the URL of a directory to download the
+# large files only once. It holds the nine ISO files under their original names, and the images directories of the
 # installers as rocky10/images, rocky9/images, almalinux10/images and almalinux9/images.
 dependency:
   name: galaxy
@@ -50,6 +50,7 @@ provisioner:
         pxeboot_test_menu:
           - {name: Cybersecurity, images: [kali, parrot]}
           - {name: Disk Utilities, images: [clonezilla, rescuezilla]}
+          - {name: Hypervisor, images: [proxmox]}
           - {name: Operating Systems, images: [ubuntu, ubuntu2404, rocky10, rocky9, almalinux10, almalinux9]}
           - {name: Troubleshooting, images: [memtest, hirens, systemrescue, ultimatebootcd]}
         pxeboot_test_main_menu: []
@@ -59,6 +60,7 @@ provisioner:
         pxeboot_test_menu:
           - {name: Cybersecurity, images: [kali, parrot]}
           - {name: Disk Utilities, images: [clonezilla, rescuezilla]}
+          - {name: Hypervisor, images: [proxmox]}
           - {name: Operating Systems, images: [ubuntu, ubuntu2404, rocky10, rocky9, almalinux10, almalinux9]}
           - {name: Troubleshooting, images: [memtest, hirens, systemrescue, ultimatebootcd]}
         pxeboot_test_main_menu: []

@@ -70,6 +70,7 @@
     - systemrescue
     - clonezilla
     - rescuezilla
+    - proxmox
     - ultimatebootcd
 
 - name: "ALL | Set up the share for the programs of Hiren's BootCD PE"
@@ -99,6 +100,7 @@
     - systemrescue
     - clonezilla
     - rescuezilla
+    - proxmox
     - ultimatebootcd
 
 - name: "ALL | Verify that the server offers what is enabled"

@@ -2,4 +2,7 @@
 imgfree
 kernel {{ media }}/{{ image.kernel }} initrd=initrd {{ image.kernel_args | trim }} || goto failed
 initrd --name initrd {{ media }}/{{ image.initrd }} || goto failed
+{% if image.initrd_iso is defined %}
+initrd --name {{ image.id }}.iso {{ pxeboot_image_url }}/{{ image.path }}/{{ image.id }}.iso {{ image.initrd_iso }} || goto failed
+{% endif %}
 boot || goto failed

@@ -23,6 +23,7 @@
         pxeboot_systemrescue: true
         pxeboot_clonezilla: true
         pxeboot_rescuezilla: true
+        pxeboot_proxmox: true
         pxeboot_ultimatebootcd: true
       when: pxeboot_test_all_images | default(false)
 
@@ -39,6 +40,7 @@
         pxeboot_systemrescue_url: "{{ pxeboot_test_mirror }}/systemrescue-13.04-amd64.iso"
         pxeboot_clonezilla_url: "{{ pxeboot_test_mirror }}/clonezilla-live-3.3.5-12-amd64.iso"
         pxeboot_rescuezilla_url: "{{ pxeboot_test_mirror }}/rescuezilla-2.6.2-64bit.resolute.iso"
+        pxeboot_proxmox_url: "{{ pxeboot_test_mirror }}/proxmox-ve_9.3-1.iso"
         pxeboot_ultimatebootcd_url: "{{ pxeboot_test_mirror }}/ubcd539.iso"
       when: pxeboot_test_mirror | length > 0
 

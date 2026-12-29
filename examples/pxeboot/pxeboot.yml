@@ -56,5 +56,8 @@
         pxeboot_rescuezilla: true
         pxeboot_rescuezilla_category: Disk Utilities
 
+        pxeboot_proxmox: true
+        pxeboot_proxmox_category: Hypervisor
+
         pxeboot_ultimatebootcd: true
         pxeboot_ultimatebootcd_category: Troubleshooting

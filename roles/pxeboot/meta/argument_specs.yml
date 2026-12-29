@@ -90,6 +90,7 @@ argument_specs:
           - systemrescue
           - clonezilla
           - rescuezilla
+          - proxmox
           - ultimatebootcd
         default: local
         description: Default menu entry, local or an enabled image.
@@ -538,6 +539,30 @@ argument_specs:
         type: str
         default: ""
         description: Extra kernel arguments.
+      pxeboot_proxmox:
+        type: bool
+        default: false
+        description: Offer the installer of Proxmox VE.
+      pxeboot_proxmox_category:
+        type: str
+        default: Hypervisor
+        description: Submenu for Proxmox VE, or empty for the main menu.
+      pxeboot_proxmox_version:
+        type: str
+        default: "9.3-1"
+        description: Release of Proxmox VE.
+      pxeboot_proxmox_url:
+        type: str
+        default: "https://enterprise.proxmox.com/iso/proxmox-ve_{{ pxeboot_proxmox_version }}.iso"
+        description: Location of the ISO file.
+      pxeboot_proxmox_checksum:
+        type: str
+        default: "sha256:cc4fc97b9ac3a5712ad5b665195753571923a18e11f5c2ebb113fdc29a50bd36"
+        description: Checksum of the ISO file.
+      pxeboot_proxmox_kernel_args:
+        type: str
+        default: ""
+        description: Extra kernel arguments, for example proxtui for the installer in text mode.
       pxeboot_ultimatebootcd:
         type: bool
         default: false
