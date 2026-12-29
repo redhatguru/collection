@@ -82,6 +82,20 @@
         - not ansible_check_mode or 'firewalld.service' in ansible_facts['services'] | default({})
       tags: firewall
 
+- name: "RHEL | Ensure SELinux lets dnsmasq and nginx read a TFTP root in another place"
+  community.general.sefcontext:
+    target: "{{ pxeboot_tftp_root }}(/.*)?"
+    # The type of /var/lib/tftpboot does not do: nginx may not read it.
+    setype: public_content_t
+    state: present
+  register: pxeboot_tftp_context
+  become: true
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - ansible_facts['selinux']['status'] | default('disabled') == 'enabled'
+    - pxeboot_tftp_root != '/var/lib/tftpboot'
+    - not pxeboot_dry_run_without_packages
+
 - name: "ALL | Ensure the directories exist"
   ansible.builtin.file:
     path: "{{ item }}"
@@ -91,3 +105,13 @@
     mode: "0755"
   loop: "{{ [pxeboot_tftp_root, pxeboot_http_root, pxeboot_image_dir, pxeboot_download_dir] | unique }}"
   become: true
+
+- name: "RHEL | Ensure the TFTP root has that SELinux context"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    setype: public_content_t
+    mode: "0755"
+  loop: "{{ [pxeboot_tftp_root] + ([pxeboot_image_dir] if pxeboot_http_root == pxeboot_tftp_root else []) }}"
+  become: true
+  when: pxeboot_tftp_context is not skipped

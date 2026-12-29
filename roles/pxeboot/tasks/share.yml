@@ -25,6 +25,7 @@
   when:
     - pxeboot_hirens | bool
     - pxeboot_samba_configuration.stat.exists
+    - not ansible_check_mode or (pxeboot_samba_service ~ '.service') in ansible_facts['services'] | default({})
 
 - name: "ALL | Ensure Samba uses its new configuration"
   ansible.builtin.meta: flush_handlers

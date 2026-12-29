@@ -1,51 +1,84 @@
 #!ipxe
 # {{ ansible_managed }}
 
+:start
 isset ${ip} || dhcp || goto no_network
+# PXELINUX shows the menu to BIOS clients, and passes the choice in this setting
+isset ${selected} && goto ${selected} ||
+{% if pxeboot_uefi_enabled | bool %}
 
+{% macro color(name) %}0x{{ name | replace('#', '') }}{% endmacro %}
 {% macro key(number) %}{{ '--key ' ~ number ~ ' ' if number < 10 else '' }}{% endmacro %}
 {% macro image_item(image, number) %}
-{{ 'iseq ${platform} efi || ' if 'uefi' not in image.firmware else '' }}item {{ key(number) }}{{ image.id }} {{ number }}. {{ image.label }} {{ image.version }}
+item {{ key(number) }}{{ image.id }} {{ number }}. {{ image.label }} {{ image.version }}
+{% endmacro %}
+{% macro heading(title) %}
+menu {{ title }}
+{% for row in range(4) %}
+item --gap
+{% endfor %}
 {% endmacro %}
 {% macro choose(default) %}
 choose{{ ' --default ' ~ default if default else '' }}{{ ' --timeout ' ~ (pxeboot_menu_timeout | int * 1000) if default and pxeboot_menu_timeout | int > 0 else '' }} selected || goto menu
-goto ${selected}
+goto below_header
 {% endmacro %}
-{% set bios_only = pxeboot_images | rejectattr('firmware', 'contains', 'uefi') | map(attribute='id') | list %}
-{% set default_category = pxeboot_menu | selectattr('images', 'contains', pxeboot_menu_default) | map(attribute='id') | first | default('') %}
-:menu
-set default_item {{ default_category | default(pxeboot_menu_default, true) }}
-{% if pxeboot_menu_default in bios_only %}
-iseq ${platform} efi && set default_item local ||
+{% set uefi_ids = pxeboot_images_enabled | selectattr('firmware', 'contains', 'uefi') | map(attribute='id') | list %}
+{% set default = pxeboot_menu_default if pxeboot_menu_default in uefi_ids else 'local' %}
+{% set default_category = pxeboot_menu | selectattr('images', 'contains', default) | map(attribute='id') | first | default('') %}
+# The numbers are places in the palette of iPXE. Color 9 is transparent, and lets the picture through.
+colour --basic 0 --rgb {{ color(pxeboot_menu_color_background) }} 0 ||
+colour --basic 7 --rgb {{ color(pxeboot_menu_color_text) }} 7 ||
+colour --basic 6 --rgb {{ color(pxeboot_menu_color_selection) }} 6 ||
+set background 0
+{% set screen = 'console --x 1024 --y 768 --left 128 --right 128 --top 44 --bottom 100' %}
+{% if pxeboot_menu_background %}
+{{ screen }} --picture tftp://{{ pxeboot_server_ip }}/menu.png && set background 9 ||
+{% else %}
+{{ screen }} ||
 {% endif %}
-menu {{ pxeboot_menu_title }}
-{% for category in pxeboot_menu %}
-{{ 'iseq ${platform} efi || ' if category.images | difference(bios_only) | length == 0 else '' }}item {{ key(loop.index) }}{{ category.id }} {{ loop.index }}. {{ category.name }}
+cpair --foreground 7 --background ${background} 1 ||
+cpair --foreground 7 --background ${background} 3 ||
+cpair --foreground 7 --background 6 2 ||
+
+:menu
+iseq ${platform} pcbios && goto pxelinux ||
+{{ heading(pxeboot_menu_title) -}}
+{% for category in pxeboot_menu if category.images | intersect(uefi_ids) %}
+item {{ key(loop.index) }}{{ category.id }} {{ loop.index }}. {{ category.name }}
 {% endfor %}
-{% for image in pxeboot_images_uncategorized %}
-{{ image_item(image, pxeboot_menu | length + loop.index) -}}
+{% set categories = pxeboot_menu | map(attribute='images') | map('intersect', uefi_ids) | select | list | length %}
+{% for image in pxeboot_images_uncategorized if image.id in uefi_ids %}
+{{ image_item(image, categories + loop.index) -}}
 {% endfor %}
 item --gap
 item --key l local L. Boot from the local disk
 item --key s shell S. iPXE shell
-{{ choose('${default_item}') -}}
-{% for category in pxeboot_menu %}
+{{ choose(default_category | default(default, true)) -}}
+{% for category in pxeboot_menu if category.images | intersect(uefi_ids) %}
 
 :{{ category.id }}
-{% if category.id == default_category %}
-set default_item {{ pxeboot_menu_default }}
-{% if pxeboot_menu_default in bios_only %}
-iseq ${platform} efi && set default_item menu ||
-{% endif %}
-{% endif %}
-menu {{ pxeboot_menu_title }} - {{ category.name }}
-{% for id in category.images %}
-{{ image_item(pxeboot_images | selectattr('id', 'equalto', id) | first, loop.index) -}}
+{{ heading(pxeboot_menu_title ~ ' - ' ~ category.name) -}}
+{% for image in pxeboot_images if image.id in category.images and image.id in uefi_ids %}
+{{ image_item(image, loop.index) -}}
 {% endfor %}
 item --gap
 item --key b menu B. Back
-{{ choose('${default_item}' if category.id == default_category else '') -}}
+{{ choose(default if category.id == default_category else '') -}}
 {% endfor %}
+
+# Messages start at the top of the screen, so move them into the panel
+:below_header
+{% for row in range(7) %}
+echo
+{% endfor %}
+goto ${selected}
+{% else %}
+
+:menu
+{% endif %}
+
+:pxelinux
+chain tftp://{{ pxeboot_server_ip }}/{{ pxeboot_bios_bootfile }} || reboot
 
 :local
 iseq ${platform} efi && exit 1 ||
@@ -57,13 +90,13 @@ goto menu
 {% for image in pxeboot_images_enabled %}
 
 :{{ image.id }}
-{% include 'boots/' ~ image.id ~ '.ipxe.j2' %}
+{% include 'boots/' ~ image.recipe | default(image.id) ~ '.ipxe.j2' %}
 {% endfor %}
 
 :no_network
 echo No DHCP server answered.
 prompt --timeout 30000 Press a key to try again. ||
-dhcp && goto menu || goto no_network
+goto start
 
 :failed
 echo Starting ${selected} failed.

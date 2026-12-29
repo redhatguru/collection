@@ -45,7 +45,7 @@
 
 - name: "ALL | Provide the enabled boot images"
   ansible.builtin.include_tasks:
-    file: "boots/{{ pxeboot_image.id }}.yml"
+    file: "boots/{{ pxeboot_image.recipe | default(pxeboot_image.id) }}.yml"
     apply:
       tags:
         - boots
@@ -60,6 +60,16 @@
     - memtest
     - hirens
     - ubuntu
+    - ubuntu2404
+    - rocky10
+    - rocky9
+    - almalinux10
+    - almalinux9
+    - kali
+    - parrot
+    - systemrescue
+    - clonezilla
+    - rescuezilla
     - ultimatebootcd
 
 - name: "ALL | Set up the share for the programs of Hiren's BootCD PE"
@@ -79,6 +89,16 @@
     - memtest
     - hirens
     - ubuntu
+    - ubuntu2404
+    - rocky10
+    - rocky9
+    - almalinux10
+    - almalinux9
+    - kali
+    - parrot
+    - systemrescue
+    - clonezilla
+    - rescuezilla
     - ultimatebootcd
 
 - name: "ALL | Verify that the server offers what is enabled"

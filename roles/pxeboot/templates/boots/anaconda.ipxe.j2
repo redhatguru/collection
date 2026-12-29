@@ -1,0 +1,5 @@
+{% set url = pxeboot_image_url ~ '/' ~ image.path %}
+imgfree
+kernel {{ url }}/vmlinuz initrd=initrd.img ip=dhcp inst.stage2={{ url }} inst.repo={{ image.repository }} {{ image.kernel_args }} || goto failed
+initrd --name initrd.img {{ url }}/initrd.img || goto failed
+boot || goto failed

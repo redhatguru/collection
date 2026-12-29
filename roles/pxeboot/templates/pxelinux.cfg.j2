@@ -1,8 +1,78 @@
 # {{ ansible_managed }}
-# Loads iPXE, which shows the menu.
-DEFAULT ipxe
-PROMPT 0
-
-LABEL ipxe
+# The menu for BIOS clients. iPXE for BIOS has no colors or pictures, so PXELINUX shows the menu and iPXE starts the choice.
+{% macro color(name, foreground, background='#00000000') %}
+MENU COLOR {{ name }} 0 {{ foreground | replace('#', '#ff') if foreground | length == 7 else foreground }} {{ background | replace('#', '#ff') if background | length == 7 else background }} none
+{% endmacro %}
+{% macro space() %}
+{% for row in range(5) %}
+MENU SEPARATOR
+{% endfor %}
+{% endmacro %}
+{% macro entry(id, key, label) %}
+LABEL {{ id }}
+  MENU LABEL {{ '^' ~ key if key | string | length == 1 else key }}. {{ label }}
+{% if id == pxeboot_menu_default %}
+  MENU DEFAULT
+{% endif %}
   KERNEL ipxe.lkrn
-  INITRD autoexec.ipxe
+  APPEND dhcp && set selected {{ id }} && chain tftp://{{ pxeboot_server_ip }}/autoexec.ipxe || prompt --timeout 30000 No answer from the PXE server. Press a key to restart. && reboot || reboot
+{% endmacro %}
+UI vesamenu.c32
+PROMPT 0
+NOESCAPE 1
+ALLOWOPTIONS 0
+{% if pxeboot_menu_timeout | int > 0 %}
+TIMEOUT {{ pxeboot_menu_timeout | int * 10 }}
+ONTIMEOUT {{ pxeboot_menu_default }}
+{% endif %}
+MENU RESOLUTION 1024 768
+MENU BACKGROUND {{ 'menu.png' if pxeboot_menu_background else pxeboot_menu_color_background | replace('#', '#ff') }}
+MENU TITLE {{ pxeboot_menu_title }}
+MENU AUTOBOOT Starting the default in # second{,s}
+MENU IMMEDIATE
+MENU TABMSG
+# Rows and columns of 8 by 16 pixels, to fit the panel in the picture
+MENU VSHIFT 3
+MENU HSHIFT 15
+MENU WIDTH 98
+MENU MARGIN 2
+MENU ROWS 24
+MENU TIMEOUTROW 36
+MENU TABMSGROW 38
+MENU CMDLINEROW 38
+{{ color('screen', '#00000000') -}}
+{{ color('border', '#00000000') -}}
+{{ color('scrollbar', '#00000000') -}}
+{{ color('tabmsg', '#00000000') -}}
+{{ color('title', pxeboot_menu_color_text) -}}
+{{ color('unsel', pxeboot_menu_color_text) -}}
+{{ color('sel', pxeboot_menu_color_text, pxeboot_menu_color_selection) -}}
+{{ color('hotsel', pxeboot_menu_color_text, pxeboot_menu_color_selection) -}}
+{{ color('hotkey', pxeboot_menu_color_accent) -}}
+{{ color('timeout_msg', pxeboot_menu_color_text) -}}
+{{ color('timeout', pxeboot_menu_color_accent) -}}
+
+{{ space() -}}
+{% for category in pxeboot_menu %}
+MENU BEGIN {{ category.id }}
+MENU LABEL {{ '^' if loop.index < 10 else '' }}{{ loop.index }}. {{ category.name }}
+MENU TITLE {{ pxeboot_menu_title }} - {{ category.name }}
+{% if pxeboot_menu_default in category.images %}
+MENU DEFAULT
+{% endif %}
+{{ space() -}}
+{% for image in pxeboot_images if image.id in category.images %}
+{{ entry(image.id, loop.index, image.label ~ ' ' ~ image.version) -}}
+{% endfor %}
+MENU SEPARATOR
+LABEL {{ category.id }}_back
+  MENU LABEL ^B. Back
+  MENU EXIT
+MENU END
+{% endfor %}
+{% for image in pxeboot_images_uncategorized %}
+{{ entry(image.id, pxeboot_menu | length + loop.index, image.label ~ ' ' ~ image.version) -}}
+{% endfor %}
+MENU SEPARATOR
+{{ entry('local', 'L', 'Boot from the local disk') -}}
+{{ entry('shell', 'S', 'iPXE shell') -}}

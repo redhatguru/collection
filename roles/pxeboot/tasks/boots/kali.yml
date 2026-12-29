@@ -1,0 +1,46 @@
+---
+- name: "ALL | Ensure the directory for Kali Linux exists"
+  ansible.builtin.file:
+    path: "{{ pxeboot_kali_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  register: pxeboot_kali_directory
+  become: true
+
+- name: "ALL | Provide the installer of Kali Linux"
+  # A dry run cannot download into a directory that it only would have created.
+  when: not (ansible_check_mode and pxeboot_kali_directory is changed)
+  block:
+    - name: "ALL | Read the checksums of the current installer of Kali Linux"
+      ansible.builtin.uri:
+        url: "{{ pxeboot_kali_url }}/SHA256SUMS"
+        return_content: true
+      register: pxeboot_kali_checksums
+      until: pxeboot_kali_checksums is succeeded
+      retries: 3
+      delay: 10
+      check_mode: false
+
+    - name: "ALL | Download the installer of Kali Linux"
+      ansible.builtin.get_url:
+        url: "{{ pxeboot_kali_url }}/{{ pxeboot_kali_path }}"
+        dest: "{{ pxeboot_kali_dir }}/{{ item }}"
+        checksum: >-
+          sha256:{{ pxeboot_kali_checksums.content.splitlines()
+          | select('search', ' [.]/' ~ (pxeboot_kali_path | regex_escape) ~ '$') | first | split | first }}
+        timeout: 60
+        owner: root
+        group: root
+        mode: "0644"
+      vars:
+        pxeboot_kali_path: "netboot/gtk/debian-installer/amd64/{{ item }}"
+      loop:
+        - linux
+        - initrd.gz
+      register: pxeboot_kali_files
+      until: pxeboot_kali_files is succeeded
+      retries: 3
+      delay: 10
+      become: true

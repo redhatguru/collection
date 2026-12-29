@@ -4,5 +4,8 @@ pxeboot_bios_packages:
 pxeboot_bios_files:
   - /tftpboot/pxelinux.0
   - /tftpboot/ldlinux.c32
+  - /tftpboot/libcom32.c32
+  - /tftpboot/libutil.c32
+  - /tftpboot/vesamenu.c32
 pxeboot_nginx_user: nginx
 pxeboot_samba_service: smb

@@ -8,6 +8,9 @@
          | selectattr('ipv4.address', 'defined') | selectattr('ipv4.address', 'equalto', pxeboot_test_ip)
          | map(attribute='device') | first }}
   tasks:
+    - name: Restart the server
+      ansible.builtin.reboot:
+
     - name: Read the state of the services
       ansible.builtin.service_facts:
 
@@ -22,14 +25,30 @@
 
     - name: Read the generated menu
       ansible.builtin.slurp:
-        src: /var/lib/tftpboot/autoexec.ipxe
+        src: "{{ pxeboot_tftp_root | default('/var/lib/tftpboot') }}/autoexec.ipxe"
       register: pxeboot_verify_menu_file
+
+    - name: Read the generated menu for BIOS clients
+      ansible.builtin.slurp:
+        src: "{{ pxeboot_tftp_root | default('/var/lib/tftpboot') }}/pxelinux.cfg/default"
+      register: pxeboot_verify_pxelinux_file
+      when: pxeboot_bios_enabled | default(true)
 
     - name: Enable every image in the images scenario
       ansible.builtin.set_fact:
         pxeboot_memtest: true
         pxeboot_hirens: true
         pxeboot_ubuntu: true
+        pxeboot_ubuntu2404: true
+        pxeboot_rocky10: true
+        pxeboot_rocky9: true
+        pxeboot_almalinux10: true
+        pxeboot_almalinux9: true
+        pxeboot_kali: true
+        pxeboot_parrot: true
+        pxeboot_systemrescue: true
+        pxeboot_clonezilla: true
+        pxeboot_rescuezilla: true
         pxeboot_ultimatebootcd: true
       when: pxeboot_test_all_images | default(false)
 
@@ -42,25 +61,30 @@
     - name: Keep the menu and the report for the checks
       ansible.builtin.set_fact:
         pxeboot_verify_menu: "{{ pxeboot_verify_menu_file.content | b64decode }}"
+        pxeboot_verify_pxelinux: "{{ pxeboot_verify_pxelinux_file.content | default('') | b64decode }}"
         pxeboot_verify_report: "{{ lookup('ansible.builtin.template', '../../templates/report.txt.j2') }}"
         pxeboot_verify_all: "{{ pxeboot_test_all_images | default(false) }}"
 
     - name: Ensure the menu and the report hold only the enabled images
       ansible.builtin.assert:
         that:
-          - (':' ~ item.id ~ '\n' in pxeboot_verify_menu) == item.enabled
-          - (item.label in pxeboot_verify_menu) == item.enabled
+          - (':' ~ item.id ~ '\n' in pxeboot_verify_menu) == pxeboot_verify_enabled
           - >-
-            pxeboot_verify_report is search(item.label | regex_escape ~ ' *: '
-            ~ ('enabled and installed' if item.enabled else '(disabled|not applicable)'))
-        fail_msg: "{{ item.label }} does not match its setting."
-      loop:
-        - {id: memtest, label: Memtest86+, enabled: "{{ pxeboot_verify_all or pxeboot_memtest | default(false) }}"}
-        - {id: hirens, label: Hiren's BootCD PE, enabled: "{{ pxeboot_verify_all }}"}
-        - {id: ubuntu, label: Ubuntu Live, enabled: "{{ pxeboot_verify_all }}"}
-        - {id: ultimatebootcd, label: Ultimate Boot CD, enabled: "{{ pxeboot_verify_all }}"}
+            (pxeboot_verify_label in pxeboot_verify_menu)
+            == (pxeboot_verify_enabled and pxeboot_uefi_enabled | default(true) and item.id != 'ultimatebootcd')
+          - >-
+            ('\nLABEL ' ~ item.id ~ '\n' in pxeboot_verify_pxelinux)
+            == (pxeboot_verify_enabled and pxeboot_bios_enabled | default(true))
+          - >-
+            pxeboot_verify_report is search(pxeboot_verify_label | regex_escape ~ ' *: '
+            ~ ('enabled and installed' if pxeboot_verify_enabled else '(disabled|not applicable)'))
+        fail_msg: "{{ pxeboot_verify_label }} does not match its setting."
+      loop: "{{ pxeboot_images }}"
       loop_control:
-        label: "{{ item.label }}"
+        label: "{{ item.id }}"
+      vars:
+        pxeboot_verify_label: "{{ item.label }} {{ item.version }}"
+        pxeboot_verify_enabled: "{{ pxeboot_verify_all or lookup('ansible.builtin.vars', 'pxeboot_' ~ item.id) }}"
 
     - name: Ensure the images are in the expected part of the menu
       ansible.builtin.assert:
@@ -68,12 +92,20 @@
           - (pxeboot_verify_menu is search('(?m)^item .*' ~ item.name ~ '$')) == (item.images | length > 0)
           - (('menu PXE Boot Menu - ' ~ item.name) in pxeboot_verify_menu) == (item.images | length > 0)
           - (('\n' ~ item.name ~ '\n  - ') in pxeboot_verify_report) == (item.images | length > 0)
-          - pxeboot_verify_submenu | regex_findall('item --key [0-9] (\w+)') == item.images
+          - >-
+            pxeboot_verify_submenu | regex_findall('item --key [0-9] (\w+)')
+            == item.images | reject('equalto', 'ultimatebootcd') | list
+          - >-
+            not pxeboot_bios_enabled | default(true)
+            or pxeboot_verify_pxelinux_submenu | regex_findall('(?m)^LABEL (?!category_)(\w+)') == item.images
       loop: "{{ pxeboot_test_menu | default([]) }}"
       loop_control:
         label: "{{ item.name }}"
       vars:
         pxeboot_verify_heading: "menu PXE Boot Menu - {{ item.name }}\n"
+        pxeboot_verify_pxelinux_heading: "MENU TITLE PXE Boot Menu - {{ item.name }}\n"
+        pxeboot_verify_pxelinux_submenu: >-
+          {{ (pxeboot_verify_pxelinux.split(pxeboot_verify_pxelinux_heading)[1] | default('')).split('MENU END')[0] }}
         pxeboot_verify_submenu: "{{ (pxeboot_verify_menu.split(pxeboot_verify_heading)[1] | default('')).split('\nchoose ')[0] }}"
 
     - name: Ensure images without a category are in the main menu
@@ -143,6 +175,50 @@
         pxeboot_http_enabled: true
       when: not (ansible_facts['os_family'] == 'RedHat' and ansible_facts['distribution_major_version'] | int >= 10)
 
+    - name: Ensure a medium with another checksum replaces the mounted one
+      when: pxeboot_clonezilla | bool and not pxeboot_verify_all
+      vars:
+        pxeboot_verify_medium: "{{ pxeboot_http_root }}/images/clonezilla/{{ pxeboot_clonezilla_version }}/clonezilla.iso"
+      block:
+        - name: Copy the medium
+          ansible.builtin.copy:
+            src: "{{ pxeboot_verify_medium }}"
+            dest: /var/tmp/molecule-clonezilla.iso
+            remote_src: true
+            owner: root
+            group: root
+            mode: "0644"
+
+        - name: Give the copy another checksum
+          ansible.builtin.command:
+            argv: [truncate, --size, "+2048", /var/tmp/molecule-clonezilla.iso]
+          changed_when: true
+
+        - name: Look up the checksum of the copy
+          ansible.builtin.stat:
+            path: /var/tmp/molecule-clonezilla.iso
+            checksum_algorithm: sha256
+          register: pxeboot_verify_copy
+
+        - name: Run the role with the copy under the same version
+          ansible.builtin.include_role:
+            name: pxeboot
+          vars:
+            pxeboot_clonezilla_url: "file:///var/tmp/molecule-clonezilla.iso"
+            pxeboot_clonezilla_checksum: "sha256:{{ pxeboot_verify_copy.stat.checksum }}"
+
+        - name: Look up which files are mounted
+          ansible.builtin.command:
+            argv: [losetup, --noheadings, --output, BACK-FILE]
+          register: pxeboot_verify_loops
+          changed_when: false
+
+        - name: Ensure the new medium is mounted
+          ansible.builtin.assert:
+            that:
+              - pxeboot_verify_loops.stdout_lines | map('trim') | list == [pxeboot_verify_medium]
+            fail_msg: "Mounted: {{ pxeboot_verify_loops.stdout }}"
+
     - name: Ensure nginx uses its new configuration when the run stops at an image
       block:
         - name: Replace the configuration of nginx
@@ -202,10 +278,11 @@
       register: pxeboot_verify_tftp
       changed_when: false
       failed_when: pxeboot_verify_tftp.rc != 0 or pxeboot_verify_tftp.stdout | int == 0
-      loop: "{{ pxeboot_verify_bios | product(['pxelinux.0', 'ldlinux.c32', 'pxelinux.cfg/default', 'ipxe.lkrn',
-                                               'autoexec.ipxe'])
+      loop: "{{ pxeboot_verify_bios | product(['pxelinux.0', 'ldlinux.c32', 'libcom32.c32', 'libutil.c32',
+                                               'vesamenu.c32', 'pxelinux.cfg/default', 'ipxe.lkrn', 'autoexec.ipxe',
+                                               'menu.png'])
                 + pxeboot_verify_snponly | product(['snponly.efi'])
-                + pxeboot_verify_ipxe | product(['ipxe.efi', 'autoexec.ipxe']) }}"
+                + pxeboot_verify_ipxe | product(['ipxe.efi', 'autoexec.ipxe', 'menu.png']) }}"
       loop_control:
         label: "{{ item.0.inventory_hostname }} {{ item.1 }}"
       vars:

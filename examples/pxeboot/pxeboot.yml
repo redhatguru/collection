@@ -19,11 +19,42 @@
         pxeboot_ubuntu: true
         pxeboot_ubuntu_category: Operating Systems
 
+        pxeboot_ubuntu2404: true
+        pxeboot_ubuntu2404_category: Operating Systems
+
+        # Rocky Linux 10 and AlmaLinux 10 need clients with an x86-64-v3 processor
+        pxeboot_rocky10: true
+        pxeboot_rocky10_category: Operating Systems
+
+        pxeboot_rocky9: true
+        pxeboot_rocky9_category: Operating Systems
+
+        pxeboot_almalinux10: true
+        pxeboot_almalinux10_category: Operating Systems
+
+        pxeboot_almalinux9: true
+        pxeboot_almalinux9_category: Operating Systems
+
+        pxeboot_kali: true
+        pxeboot_kali_category: Cybersecurity
+
+        pxeboot_parrot: true
+        pxeboot_parrot_category: Cybersecurity
+
         pxeboot_memtest: true
         pxeboot_memtest_category: Troubleshooting
 
         pxeboot_hirens: true
         pxeboot_hirens_category: Troubleshooting
+
+        pxeboot_systemrescue: true
+        pxeboot_systemrescue_category: Troubleshooting
+
+        pxeboot_clonezilla: true
+        pxeboot_clonezilla_category: Disk Utilities
+
+        pxeboot_rescuezilla: true
+        pxeboot_rescuezilla_category: Disk Utilities
 
         pxeboot_ultimatebootcd: true
         pxeboot_ultimatebootcd_category: Troubleshooting

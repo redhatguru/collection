@@ -30,3 +30,15 @@
       become: true
       changed_when: false
       when: pxeboot_raw_uname.rc == 0 and pxeboot_raw_uname.stdout | trim == "Linux"
+
+- name: Make room for the images
+  hosts: pxeboot-images-ubuntu
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Ensure the root filesystem uses the whole disk
+      community.general.lvol:
+        vg: ubuntu-vg
+        lv: ubuntu-lv
+        size: "100%VG"
+        resizefs: true

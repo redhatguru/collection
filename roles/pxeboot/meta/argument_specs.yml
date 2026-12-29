@@ -80,9 +80,39 @@ argument_specs:
           - memtest
           - hirens
           - ubuntu
+          - ubuntu2404
+          - rocky10
+          - rocky9
+          - almalinux10
+          - almalinux9
+          - kali
+          - parrot
+          - systemrescue
+          - clonezilla
+          - rescuezilla
           - ultimatebootcd
         default: local
         description: Default menu entry, local or an enabled image.
+      pxeboot_menu_background:
+        type: str
+        default: menu.png
+        description: PNG file of 1024 by 768 pixels behind the menu, on the Ansible controller. Empty shows only colors.
+      pxeboot_menu_color_text:
+        type: str
+        default: "#e6ebf2"
+        description: "Color of the text in the menu, as #RRGGBB."
+      pxeboot_menu_color_accent:
+        type: str
+        default: "#2dbeaa"
+        description: "Color of the shortcut keys and the countdown in the menu for BIOS clients, as #RRGGBB."
+      pxeboot_menu_color_selection:
+        type: str
+        default: "#1f6f78"
+        description: "Color behind the selected entry, as #RRGGBB."
+      pxeboot_menu_color_background:
+        type: str
+        default: "#181f29"
+        description: "Color behind the menu when there is no picture, as #RRGGBB."
       pxeboot_dhcp:
         type: bool
         default: false
@@ -147,14 +177,14 @@ argument_specs:
         description: Submenu for Hiren's BootCD PE. Empty puts it in the main menu.
       pxeboot_hirens_version:
         type: str
-        default: 2.0.2
+        default: 2.0.3
         description: Release of Hiren's BootCD PE. Change the checksum along with it.
       pxeboot_hirens_url:
         type: str
         description: Download location of Hiren's BootCD PE.
       pxeboot_hirens_checksum:
         type: str
-        default: sha256:8a0544f36b834247ebdae2713ee002381cb37ab3c4892b4e3b9c09206e04a337
+        default: sha256:063acf3d31be05581663d271504332cd1db310a6d8065f7bd76fcba3122c655d
         description: Checksum of the download of Hiren's BootCD PE.
       pxeboot_epel_enabled:
         type: bool
@@ -193,6 +223,321 @@ argument_specs:
       pxeboot_ubuntu_kernel_args:
         type: str
         description: Extra kernel arguments for Ubuntu Live.
+      pxeboot_ubuntu2404:
+        type: bool
+        default: false
+        description: Offer Ubuntu 24.04 Live.
+      pxeboot_ubuntu2404_category:
+        type: str
+        default: Operating Systems
+        description: Submenu for Ubuntu 24.04 Live, or empty for the main menu.
+      pxeboot_ubuntu2404_version:
+        type: str
+        default: "24.04.5.1"
+        description: Release of Ubuntu 24.04 Live.
+      pxeboot_ubuntu2404_url:
+        type: str
+        default: "https://releases.ubuntu.com/24.04/ubuntu-{{ pxeboot_ubuntu2404_version }}-desktop-amd64.iso"
+        description: Location of the desktop ISO file.
+      pxeboot_ubuntu2404_checksum:
+        type: str
+        default: "sha256:4da4a0c9035da8e68a59a838674f403f0a54472c78a83b4fb7f78d03588f85a7"
+        description: Checksum of the ISO file.
+      pxeboot_ubuntu2404_kernel_args:
+        type: str
+        default: ""
+        description: Extra kernel arguments.
+      pxeboot_rocky10:
+        type: bool
+        default: false
+        description: Offer the Rocky Linux 10 installer.
+      pxeboot_rocky10_category:
+        type: str
+        default: Operating Systems
+        description: Submenu for the Rocky Linux 10 installer, or empty for the main menu.
+      pxeboot_rocky10_version:
+        type: str
+        default: "10.3"
+        description: Release of the Rocky Linux 10 installer.
+      pxeboot_rocky10_url:
+        type: str
+        default: "https://download.rockylinux.org/pub/rocky/{{ pxeboot_rocky10_version }}/BaseOS/x86_64/os/images"
+        description: Location of the images directory of the installer.
+      pxeboot_rocky10_checksums:
+        type: dict
+        default:
+          vmlinuz: "sha256:5145d92a92ffcb35f3b4396bc34c043b9f7b639309956faffacc3952db47d014"
+          initrd: "sha256:379db45680c53d8a2d297025d680ddd523a52725f0ba226bc0fad9c985309dc0"
+          install: "sha256:72c677502e50ee6463adb9debc3acd15ca3b2d2b30f7ccd9461a7a431cafd556"
+        description: Checksums of the three files of the installer.
+        options:
+          vmlinuz:
+            type: str
+            required: true
+            description: Checksum of pxeboot/vmlinuz.
+          initrd:
+            type: str
+            required: true
+            description: Checksum of pxeboot/initrd.img.
+          install:
+            type: str
+            required: true
+            description: Checksum of install.img.
+      pxeboot_rocky10_repository:
+        type: str
+        default: "https://download.rockylinux.org/pub/rocky/10/BaseOS/x86_64/os/"
+        description: Repository that the client installs from.
+      pxeboot_rocky10_kernel_args:
+        type: str
+        default: ""
+        description: Extra kernel arguments, for example inst.ks with the location of a kickstart file.
+      pxeboot_rocky9:
+        type: bool
+        default: false
+        description: Offer the Rocky Linux 9 installer.
+      pxeboot_rocky9_category:
+        type: str
+        default: Operating Systems
+        description: Submenu for the Rocky Linux 9 installer, or empty for the main menu.
+      pxeboot_rocky9_version:
+        type: str
+        default: "9.9"
+        description: Release of the Rocky Linux 9 installer.
+      pxeboot_rocky9_url:
+        type: str
+        default: "https://download.rockylinux.org/pub/rocky/{{ pxeboot_rocky9_version }}/BaseOS/x86_64/os/images"
+        description: Location of the images directory of the installer.
+      pxeboot_rocky9_checksums:
+        type: dict
+        default:
+          vmlinuz: "sha256:d527e7002f40dfcf56e5e87481e8bed3439343e74a509aa68e9e78c248665a9a"
+          initrd: "sha256:6c20b39dc3815783bc348e6b756512fcffc096fb7b4d390aa4207cfdc32dbedc"
+          install: "sha256:abdcc6a8ecf0a4d32f2500d17a41d4961980eb8e19027ee0fca599b8054c5771"
+        description: Checksums of the three files of the installer.
+        options:
+          vmlinuz:
+            type: str
+            required: true
+            description: Checksum of pxeboot/vmlinuz.
+          initrd:
+            type: str
+            required: true
+            description: Checksum of pxeboot/initrd.img.
+          install:
+            type: str
+            required: true
+            description: Checksum of install.img.
+      pxeboot_rocky9_repository:
+        type: str
+        default: "https://download.rockylinux.org/pub/rocky/9/BaseOS/x86_64/os/"
+        description: Repository that the client installs from.
+      pxeboot_rocky9_kernel_args:
+        type: str
+        default: ""
+        description: Extra kernel arguments, for example inst.ks with the location of a kickstart file.
+      pxeboot_almalinux10:
+        type: bool
+        default: false
+        description: Offer the AlmaLinux 10 installer.
+      pxeboot_almalinux10_category:
+        type: str
+        default: Operating Systems
+        description: Submenu for the AlmaLinux 10 installer, or empty for the main menu.
+      pxeboot_almalinux10_version:
+        type: str
+        default: "10.3"
+        description: Release of the AlmaLinux 10 installer.
+      pxeboot_almalinux10_url:
+        type: str
+        default: "https://repo.almalinux.org/almalinux/{{ pxeboot_almalinux10_version }}/BaseOS/x86_64/os/images"
+        description: Location of the images directory of the installer.
+      pxeboot_almalinux10_checksums:
+        type: dict
+        default:
+          vmlinuz: "sha256:3cfeda58301d7094e9298844f8818d94bca67b661ed0e18438f5c21e73ab55d0"
+          initrd: "sha256:0c3ce9606455cbabcece631322491da4640cb1b869e2fb2f0307365e7493bc26"
+          install: "sha256:24e6e36fd21697dcc04f9a795c9fe3f616a6879c5f91001c273f2960a92d056a"
+        description: Checksums of the three files of the installer.
+        options:
+          vmlinuz:
+            type: str
+            required: true
+            description: Checksum of pxeboot/vmlinuz.
+          initrd:
+            type: str
+            required: true
+            description: Checksum of pxeboot/initrd.img.
+          install:
+            type: str
+            required: true
+            description: Checksum of install.img.
+      pxeboot_almalinux10_repository:
+        type: str
+        default: "https://repo.almalinux.org/almalinux/10/BaseOS/x86_64/os/"
+        description: Repository that the client installs from.
+      pxeboot_almalinux10_kernel_args:
+        type: str
+        default: ""
+        description: Extra kernel arguments, for example inst.ks with the location of a kickstart file.
+      pxeboot_almalinux9:
+        type: bool
+        default: false
+        description: Offer the AlmaLinux 9 installer.
+      pxeboot_almalinux9_category:
+        type: str
+        default: Operating Systems
+        description: Submenu for the AlmaLinux 9 installer, or empty for the main menu.
+      pxeboot_almalinux9_version:
+        type: str
+        default: "9.9"
+        description: Release of the AlmaLinux 9 installer.
+      pxeboot_almalinux9_url:
+        type: str
+        default: "https://repo.almalinux.org/almalinux/{{ pxeboot_almalinux9_version }}/BaseOS/x86_64/os/images"
+        description: Location of the images directory of the installer.
+      pxeboot_almalinux9_checksums:
+        type: dict
+        default:
+          vmlinuz: "sha256:7af4a31b2a63411c95859a7b655cff3462d45a9cbcde537723ebcd4347b8d47a"
+          initrd: "sha256:db229ac72b7507f9822e7f3ee80b0a13fb1ffb6df459943e4dc4c5db1df0b779"
+          install: "sha256:27f72cd74b7e928f2c40d51a75c591440298e9f848c0489e76c71f0ec4cd3b67"
+        description: Checksums of the three files of the installer.
+        options:
+          vmlinuz:
+            type: str
+            required: true
+            description: Checksum of pxeboot/vmlinuz.
+          initrd:
+            type: str
+            required: true
+            description: Checksum of pxeboot/initrd.img.
+          install:
+            type: str
+            required: true
+            description: Checksum of install.img.
+      pxeboot_almalinux9_repository:
+        type: str
+        default: "https://repo.almalinux.org/almalinux/9/BaseOS/x86_64/os/"
+        description: Repository that the client installs from.
+      pxeboot_almalinux9_kernel_args:
+        type: str
+        default: ""
+        description: Extra kernel arguments, for example inst.ks with the location of a kickstart file.
+      pxeboot_kali:
+        type: bool
+        default: false
+        description: Offer the Kali Linux installer.
+      pxeboot_kali_category:
+        type: str
+        default: Cybersecurity
+        description: Submenu for the Kali Linux installer, or empty for the main menu.
+      pxeboot_kali_url:
+        type: str
+        default: https://http.kali.org/kali/dists/kali-rolling/main/installer-amd64/current/images
+        description: Location of the images directory of the installer, with SHA256SUMS.
+      pxeboot_kali_kernel_args:
+        type: str
+        default: ""
+        description: Extra kernel arguments, for example for a preseed file.
+      pxeboot_parrot:
+        type: bool
+        default: false
+        description: Offer Parrot Security Live.
+      pxeboot_parrot_category:
+        type: str
+        default: Cybersecurity
+        description: Submenu for Parrot Security Live, or empty for the main menu.
+      pxeboot_parrot_version:
+        type: str
+        default: "7.5"
+        description: Release of Parrot Security Live.
+      pxeboot_parrot_url:
+        type: str
+        default: "https://deb.parrot.sh/parrot/iso/{{ pxeboot_parrot_version }}/Parrot-security-{{ pxeboot_parrot_version }}_amd64.iso"
+        description: Location of the ISO file.
+      pxeboot_parrot_checksum:
+        type: str
+        default: "sha256:37336807e077fa709fb4d8db75ada9dce0316b64e0badb046d21e0e99c369f97"
+        description: Checksum of the ISO file.
+      pxeboot_parrot_kernel_args:
+        type: str
+        default: ""
+        description: Extra kernel arguments.
+      pxeboot_systemrescue:
+        type: bool
+        default: false
+        description: Offer SystemRescue.
+      pxeboot_systemrescue_category:
+        type: str
+        default: Troubleshooting
+        description: Submenu for SystemRescue, or empty for the main menu.
+      pxeboot_systemrescue_version:
+        type: str
+        default: "13.04"
+        description: Release of SystemRescue.
+      pxeboot_systemrescue_url:
+        type: str
+        default: "https://fastly-cdn.system-rescue.org/releases/{{ pxeboot_systemrescue_version }}/\
+          systemrescue-{{ pxeboot_systemrescue_version }}-amd64.iso"
+        description: Location of the ISO file.
+      pxeboot_systemrescue_checksum:
+        type: str
+        default: "sha256:0bceef177de6a39b7088a2625ab9100b953470d02948a03fe81f5ee9dba68938"
+        description: Checksum of the ISO file.
+      pxeboot_systemrescue_kernel_args:
+        type: str
+        default: ""
+        description: Extra kernel arguments.
+      pxeboot_clonezilla:
+        type: bool
+        default: false
+        description: Offer Clonezilla Live.
+      pxeboot_clonezilla_category:
+        type: str
+        default: Disk Utilities
+        description: Submenu for Clonezilla Live, or empty for the main menu.
+      pxeboot_clonezilla_version:
+        type: str
+        default: "3.3.5-12"
+        description: Release of Clonezilla Live.
+      pxeboot_clonezilla_url:
+        type: str
+        default: "https://downloads.sourceforge.net/project/clonezilla/clonezilla_live_stable/{{ pxeboot_clonezilla_version }}/\
+          clonezilla-live-{{ pxeboot_clonezilla_version }}-amd64.iso"
+        description: Location of the ISO file.
+      pxeboot_clonezilla_checksum:
+        type: str
+        default: "sha256:d8f41acfa1cd7c97e6f1d6a661aaa5cfe951066667f3913a326993d1640a4a1c"
+        description: Checksum of the ISO file.
+      pxeboot_clonezilla_kernel_args:
+        type: str
+        default: ""
+        description: Extra kernel arguments.
+      pxeboot_rescuezilla:
+        type: bool
+        default: false
+        description: Offer Rescuezilla.
+      pxeboot_rescuezilla_category:
+        type: str
+        default: Disk Utilities
+        description: Submenu for Rescuezilla, or empty for the main menu.
+      pxeboot_rescuezilla_version:
+        type: str
+        default: "2.6.2"
+        description: Release of Rescuezilla.
+      pxeboot_rescuezilla_url:
+        type: str
+        default: "https://github.com/rescuezilla/rescuezilla/releases/download/{{ pxeboot_rescuezilla_version }}/\
+          rescuezilla-{{ pxeboot_rescuezilla_version }}-64bit.resolute.iso"
+        description: Location of the ISO file.
+      pxeboot_rescuezilla_checksum:
+        type: str
+        default: "sha256:20dfdad31d3da56b8dd3978159721f19071916f65e123003a850fdecec85ae3f"
+        description: Checksum of the ISO file.
+      pxeboot_rescuezilla_kernel_args:
+        type: str
+        default: ""
+        description: Extra kernel arguments.
       pxeboot_ultimatebootcd:
         type: bool
         default: false

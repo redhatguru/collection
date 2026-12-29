@@ -1,0 +1,4 @@
+imgfree
+kernel {{ pxeboot_image_url }}/kali/linux initrd=initrd.gz vga=788 {{ pxeboot_kali_kernel_args }} || goto failed
+initrd --name initrd.gz {{ pxeboot_image_url }}/kali/initrd.gz || goto failed
+boot || goto failed

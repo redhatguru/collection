@@ -43,6 +43,14 @@
       delay: 10
       become: true
 
+    - name: "ALL | Ensure a replaced medium of Hiren's BootCD PE is no longer mounted"
+      # The mount keeps the old file open, and the next task leaves an existing mount alone. A handler would run too late.
+      ansible.posix.mount:
+        path: "{{ pxeboot_hirens_dir }}/media"
+        state: unmounted
+      become: true
+      when: pxeboot_hirens_iso is changed  # noqa: no-handler
+
     - name: "ALL | Ensure the medium of Hiren's BootCD PE is mounted"
       ansible.posix.mount:
         src: "{{ pxeboot_hirens_dir }}/hirens.iso"
@@ -52,6 +60,7 @@
           loop,ro,nofail{{ ',context=system_u:object_r:public_content_t:s0'
           if ansible_facts['selinux']['status'] | default('disabled') == 'enabled' else '' }}
         state: mounted
+      register: pxeboot_hirens_medium
       become: true
 
     - name: "ALL | Ensure the start script and its settings exist"
@@ -88,10 +97,14 @@
       become: true
 
     - name: "ALL | Build boot.wim with the start script"
-      when: >-
-        pxeboot_hirens_embedded.rc != 0
-        or pxeboot_hirens_embedded.stdout_lines | map('trim') | list
-           != (lookup('ansible.builtin.template', 'hirens-start.cmd.j2') | trim).splitlines() | map('trim') | list
+      # A dry run has not mounted the medium.
+      when:
+        - not (ansible_check_mode and pxeboot_hirens_medium is changed)
+        - >-
+          pxeboot_hirens_medium is changed
+          or pxeboot_hirens_embedded.rc != 0
+          or pxeboot_hirens_embedded.stdout_lines | map('trim') | list
+             != (lookup('ansible.builtin.template', 'hirens-start.cmd.j2') | trim).splitlines() | map('trim') | list
       become: true
       block:
         - name: "ALL | Copy boot.wim from the medium"

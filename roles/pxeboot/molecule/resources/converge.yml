@@ -13,13 +13,32 @@
         pxeboot_memtest: true
         pxeboot_hirens: true
         pxeboot_ubuntu: true
+        pxeboot_ubuntu2404: true
+        pxeboot_rocky10: true
+        pxeboot_rocky9: true
+        pxeboot_almalinux10: true
+        pxeboot_almalinux9: true
+        pxeboot_kali: true
+        pxeboot_parrot: true
+        pxeboot_systemrescue: true
+        pxeboot_clonezilla: true
+        pxeboot_rescuezilla: true
         pxeboot_ultimatebootcd: true
       when: pxeboot_test_all_images | default(false)
 
     - name: Use the mirror for the large images
       ansible.builtin.set_fact:
-        pxeboot_hirens_url: "{{ pxeboot_test_mirror }}/HBCD_PE_x64_v2.0.2.iso"
+        pxeboot_hirens_url: "{{ pxeboot_test_mirror }}/HBCD_PE_x64_v2.0.3.iso"
         pxeboot_ubuntu_url: "{{ pxeboot_test_mirror }}/ubuntu-26.04.1-desktop-amd64.iso"
+        pxeboot_ubuntu2404_url: "{{ pxeboot_test_mirror }}/ubuntu-24.04.5.1-desktop-amd64.iso"
+        pxeboot_rocky10_url: "{{ pxeboot_test_mirror }}/rocky10/images"
+        pxeboot_rocky9_url: "{{ pxeboot_test_mirror }}/rocky9/images"
+        pxeboot_almalinux10_url: "{{ pxeboot_test_mirror }}/almalinux10/images"
+        pxeboot_almalinux9_url: "{{ pxeboot_test_mirror }}/almalinux9/images"
+        pxeboot_parrot_url: "{{ pxeboot_test_mirror }}/Parrot-security-7.5_amd64.iso"
+        pxeboot_systemrescue_url: "{{ pxeboot_test_mirror }}/systemrescue-13.04-amd64.iso"
+        pxeboot_clonezilla_url: "{{ pxeboot_test_mirror }}/clonezilla-live-3.3.5-12-amd64.iso"
+        pxeboot_rescuezilla_url: "{{ pxeboot_test_mirror }}/rescuezilla-2.6.2-64bit.resolute.iso"
         pxeboot_ultimatebootcd_url: "{{ pxeboot_test_mirror }}/ubcd539.iso"
       when: pxeboot_test_mirror | length > 0
 

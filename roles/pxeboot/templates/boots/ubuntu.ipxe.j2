@@ -1,5 +1,6 @@
 {# The ISO file is kept in the root file system in memory, which by default takes at most half of the memory. #}
+{% set url = pxeboot_image_url ~ '/' ~ image.path %}
 imgfree
-kernel {{ pxeboot_image_url }}/ubuntu/{{ pxeboot_ubuntu_version }}/vmlinuz initrd=initrd ip=dhcp iso-url={{ pxeboot_image_url }}/ubuntu/{{ pxeboot_ubuntu_version }}/ubuntu.iso cloud-config-url=/dev/null initramfs_options=size=80% {{ pxeboot_ubuntu_kernel_args }} || goto failed
-initrd --name initrd {{ pxeboot_image_url }}/ubuntu/{{ pxeboot_ubuntu_version }}/initrd || goto failed
+kernel {{ url }}/vmlinuz initrd=initrd ip=dhcp iso-url={{ url }}/ubuntu.iso cloud-config-url=/dev/null initramfs_options=size=80% {{ image.kernel_args }} || goto failed
+initrd --name initrd {{ url }}/initrd || goto failed
 boot || goto failed

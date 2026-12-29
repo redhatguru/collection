@@ -18,12 +18,12 @@ DHCP              : {{ mode_text[pxeboot_dhcp_mode] }}
 
 Components
 ----------
-{{ '%-22s' | format('PXE Boot') }}: enabled and installed
-{{ '%-22s' | format('DHCP server') }}: {{ 'enabled and installed' if pxeboot_dhcp_mode == 'internal' else 'disabled' }}
-{{ '%-22s' | format('Proxy-DHCP') }}: {{ {'internal': 'not applicable, this host is the DHCP server', 'proxy': 'enabled and installed', 'external': 'disabled'}[pxeboot_dhcp_mode] }}
+{{ '%-26s' | format('PXE Boot') }}: enabled and installed
+{{ '%-26s' | format('DHCP server') }}: {{ 'enabled and installed' if pxeboot_dhcp_mode == 'internal' else 'disabled' }}
+{{ '%-26s' | format('Proxy-DHCP') }}: {{ {'internal': 'not applicable, this host is the DHCP server', 'proxy': 'enabled and installed', 'external': 'disabled'}[pxeboot_dhcp_mode] }}
 {% for image in pxeboot_images %}
-{{ '%-22s' | format(image.label) }}: {{
-  'enabled and installed, version ' ~ image.version ~ (' (BIOS only)' if 'uefi' not in image.firmware else '') if image.enabled
+{{ '%-26s' | format(image.label ~ ' ' ~ image.version) }}: {{
+  'enabled and installed' ~ (' (BIOS only)' if 'uefi' not in image.firmware else '') if image.enabled
   else 'not applicable, needs BIOS support' if 'uefi' not in image.firmware and not pxeboot_bios_enabled | bool
   else 'disabled' }}
 {% endfor %}
@@ -33,11 +33,12 @@ Boot menu
 {% for category in pxeboot_menu %}
 {{ category.name }}
 {% for id in category.images %}
-  - {{ (pxeboot_images | selectattr('id', 'equalto', id) | first).label }}
+{% set image = pxeboot_images | selectattr('id', 'equalto', id) | first %}
+  - {{ image.label }} {{ image.version }}
 {% endfor %}
 {% endfor %}
 {% for image in pxeboot_images_uncategorized %}
-{{ image.label }}
+{{ image.label }} {{ image.version }}
 {% endfor %}
 {% if pxeboot_images_enabled | length == 0 %}
 No images are enabled.
@@ -80,7 +81,7 @@ Only BIOS clients are supported. UEFI clients cannot start {{ pxeboot_bios_bootf
 Only UEFI clients are supported. BIOS clients cannot start {{ pxeboot_uefi_bootfile }}.
 {% endif %}
 
-iPXE needs no options of its own. It loads its menu from {{ pxeboot_tftp_root }}/autoexec.ipxe
+iPXE needs no options of its own. It loads {{ pxeboot_tftp_root }}/autoexec.ipxe
 over TFTP{{ ', and the images from ' ~ pxeboot_image_url ~ '/' if pxeboot_http_enabled | bool else '' }}.
 Set option 60 to PXEClient only when a DHCP server and a PXE service such as WDS run
 on the same machine, which is not the case here.

@@ -4,7 +4,8 @@
 port=0
 
 interface={{ pxeboot_interface }}
-bind-interfaces
+# Unlike bind-interfaces, this also works when dnsmasq starts before the network at boot
+bind-dynamic
 
 enable-tftp
 tftp-root={{ pxeboot_tftp_root }}
