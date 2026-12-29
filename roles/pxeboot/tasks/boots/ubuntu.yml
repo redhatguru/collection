@@ -1,7 +1,7 @@
 ---
 - name: "ALL | Ensure the directory for Ubuntu exists"
   ansible.builtin.file:
-    path: "{{ pxeboot_ubuntu_dir }}"
+    path: "{{ pxeboot_image_dir }}/{{ pxeboot_image.path }}"
     state: directory
     owner: root
     group: root
@@ -15,11 +15,11 @@
   block:
     - name: "ALL | Download Ubuntu"
       ansible.builtin.get_url:
-        url: "{{ pxeboot_ubuntu_url }}"
-        dest: "{{ pxeboot_ubuntu_dir }}/ubuntu.iso"
-        checksum: "{{ pxeboot_ubuntu_checksum }}"
+        url: "{{ pxeboot_image.url }}"
+        dest: "{{ pxeboot_image_dir }}/{{ pxeboot_image.path }}/ubuntu.iso"
+        checksum: "{{ pxeboot_image.checksum }}"
         # The default is the home directory of the user, which may not have room for the image.
-        tmp_dest: "{{ pxeboot_ubuntu_dir }}"
+        tmp_dest: "{{ pxeboot_image_dir }}/{{ pxeboot_image.path }}"
         timeout: 60
         owner: root
         group: root
@@ -32,17 +32,18 @@
 
     - name: "ALL | Ensure the boot images hold the kernel and the initrd of Ubuntu"
       community.general.iso_extract:
-        image: "{{ pxeboot_ubuntu_dir }}/ubuntu.iso"
-        dest: "{{ pxeboot_ubuntu_dir }}"
+        image: "{{ pxeboot_image_dir }}/{{ pxeboot_image.path }}/ubuntu.iso"
+        dest: "{{ pxeboot_image_dir }}/{{ pxeboot_image.path }}"
         files:
           - casper/vmlinuz
           - casper/initrd
-        force: false
       become: true
+      # A dry run has not downloaded the ISO file.
+      when: not (ansible_check_mode and pxeboot_ubuntu_iso is changed)
 
     - name: "ALL | Ensure the web server can read the kernel and the initrd of Ubuntu"
       ansible.builtin.file:
-        path: "{{ pxeboot_ubuntu_dir }}/{{ item }}"
+        path: "{{ pxeboot_image_dir }}/{{ pxeboot_image.path }}/{{ item }}"
         state: file
         owner: root
         group: root
@@ -51,3 +52,4 @@
         - vmlinuz
         - initrd
       become: true
+      when: not (ansible_check_mode and pxeboot_ubuntu_iso is changed)

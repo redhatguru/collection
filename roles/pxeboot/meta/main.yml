@@ -4,8 +4,8 @@ galaxy_info:
   namespace: redhatguru
   author: redhatguru
   description: >-
-    Sets up a PXE server with one iPXE menu for BIOS and UEFI clients, optional DHCP, and optional boot images:
-    Memtest86+, Hiren's BootCD PE, Ubuntu Live and Ultimate Boot CD.
+    Sets up a PXE server with one menu for BIOS and UEFI clients, optional DHCP, and optional boot images: live systems,
+    installers and rescue tools.
   license: GPL-2.0-or-later
   min_ansible_version: "2.15"
   platforms:

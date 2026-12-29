@@ -1,6 +1,7 @@
 ---
-# Every boot image. Downloads about 12 GB per server. Set PXEBOOT_TEST_MIRROR to the URL of a directory that holds the
-# three ISO files under their original names to download them only once.
+# Every boot image. Downloads about 36 GB per server. Set PXEBOOT_TEST_MIRROR to the URL of a directory to download the
+# large files only once. It holds the eight ISO files under their original names, and the images directories of the
+# installers as rocky10/images, rocky9/images, almalinux10/images and almalinux9/images.
 dependency:
   name: galaxy
 driver:
@@ -47,15 +48,19 @@ provisioner:
         pxeboot_test_ip: 10.77.10.11
         pxeboot_test_all_images: true
         pxeboot_test_menu:
-          - {name: Operating Systems, images: [ubuntu]}
-          - {name: Troubleshooting, images: [memtest, hirens, ultimatebootcd]}
+          - {name: Cybersecurity, images: [kali, parrot]}
+          - {name: Disk Utilities, images: [clonezilla, rescuezilla]}
+          - {name: Operating Systems, images: [ubuntu, ubuntu2404, rocky10, rocky9, almalinux10, almalinux9]}
+          - {name: Troubleshooting, images: [memtest, hirens, systemrescue, ultimatebootcd]}
         pxeboot_test_main_menu: []
       pxeboot-images-rocky:
         pxeboot_test_ip: 10.77.10.12
         pxeboot_test_all_images: true
         pxeboot_test_menu:
-          - {name: Operating Systems, images: [ubuntu]}
-          - {name: Troubleshooting, images: [memtest, hirens, ultimatebootcd]}
+          - {name: Cybersecurity, images: [kali, parrot]}
+          - {name: Disk Utilities, images: [clonezilla, rescuezilla]}
+          - {name: Operating Systems, images: [ubuntu, ubuntu2404, rocky10, rocky9, almalinux10, almalinux9]}
+          - {name: Troubleshooting, images: [memtest, hirens, systemrescue, ultimatebootcd]}
         pxeboot_test_main_menu: []
 verifier:
   name: ansible

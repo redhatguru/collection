@@ -2,9 +2,9 @@ pxeboot
 =======
 
 Sets up a PXE server that starts computers from the network, with one menu for legacy BIOS and UEFI clients. You choose
-with variables what the menu offers: Memtest86+, Hiren's BootCD PE, Ubuntu Live and Ultimate Boot CD. The role works with
-the DHCP server you already have, or runs one itself. It ends with a report that tells what is installed and which options
-your DHCP server needs.
+with variables what the menu offers: Ubuntu, Rocky Linux, AlmaLinux, Kali Linux, Parrot Security, Memtest86+, Hiren's
+BootCD PE, SystemRescue, Ultimate Boot CD, Clonezilla and Rescuezilla. The role works with the DHCP server you already
+have, or runs one itself. It ends with a report that tells what is installed and which options your DHCP server needs.
 
 Everything optional is off by default. A run without variables sets up the bootloaders and an empty menu.
 
@@ -13,6 +13,7 @@ Everything optional is off by default. A run without variables sets up the bootl
 - [Quick start](#quick-start)
 - [Choose the boot images](#choose-the-boot-images)
 - [Group the menu in categories](#group-the-menu-in-categories)
+- [Change the look of the menu](#change-the-look-of-the-menu)
 - [Choose the DHCP mode](#choose-the-dhcp-mode)
 - [Configure an external DHCP server](#configure-an-external-dhcp-server)
 - [BIOS and UEFI](#bios-and-uefi)
@@ -28,13 +29,15 @@ How it works
 ------------
 
 1. The client asks for an address. DHCP also gives it the server and the bootfile for its firmware.
-2. It loads iPXE over TFTP. UEFI clients load `snponly.efi`. BIOS clients load `pxelinux.0`, which does nothing but start
-   iPXE (`ipxe.lkrn`).
-3. iPXE loads the menu, `autoexec.ipxe`, from the same TFTP server.
-4. The image that the user picks is loaded over HTTP, which is much faster than TFTP.
+2. It shows the menu. UEFI clients load iPXE (`snponly.efi`), which shows the menu in `autoexec.ipxe`. BIOS clients load
+   PXELINUX (`pxelinux.0`), which shows the same menu from `pxelinux.cfg/default`.
+3. iPXE starts the image that the user picks, with the commands in `autoexec.ipxe`. PXELINUX first loads iPXE
+   (`ipxe.lkrn`) for this. The image comes over HTTP, which is much faster than TFTP.
 
-Because the menu always comes from `autoexec.ipxe`, the DHCP server needs only one bootfile per firmware type. The usual
-rule that recognizes iPXE by its user class is not needed.
+There are two menus because iPXE for BIOS has no colors or pictures. The role generates both from the same variables.
+
+The DHCP server needs only one bootfile per firmware type. The usual rule that recognizes iPXE by its user class is not
+needed.
 
 Requirements
 ------------
@@ -51,7 +54,15 @@ Requirements
 | --- | --- | --- |
 | Memtest86+ | 1 MB | any |
 | Hiren's BootCD PE | 6.1 GB | 6 GB, the project advises at least 4 GB for its USB version |
-| Ubuntu Live | 6.6 GB | 10 GB, because the ISO file is kept in memory |
+| Ubuntu Live 26.04 | 6.6 GB | 10 GB, because the ISO file is kept in memory |
+| Ubuntu Live 24.04 | 6.4 GB | 10 GB, for the same reason |
+| Rocky Linux and AlmaLinux 9 | 1.6 GB each | 4 GB |
+| Rocky Linux and AlmaLinux 10 | 0.9 GB each | 4 GB, and an x86-64-v3 processor, see [Rocky Linux and AlmaLinux](#rocky-linux-and-almalinux) |
+| Kali Linux | 0.1 GB | 2 GB |
+| Parrot Security Live | 7.8 GB | 12 GB, because the whole filesystem is kept in memory |
+| SystemRescue | 1.5 GB | 4 GB |
+| Clonezilla Live | 0.5 GB | 2 GB |
+| Rescuezilla | 1.7 GB | 4 GB |
 | Ultimate Boot CD | 0.8 GB | 1 GB |
 
 The role replaces `/etc/dnsmasq.conf` and `/etc/nginx/nginx.conf`. Do not use it on a host where dnsmasq or nginx has
@@ -75,7 +86,7 @@ pxe_server:
       ansible_host: 192.0.2.10
 ```
 
-Playbook, `pxeboot.yml`. All images are enabled, and another device in the network is the DHCP server:
+Playbook, `pxeboot.yml`. It enables four of the images, and another device in the network is the DHCP server:
 
 ```yaml
 - name: Deploy a PXE boot server
@@ -105,11 +116,13 @@ A client then shows the menu on the left, and a submenu per category. UEFI clien
 PXE Boot Menu                       PXE Boot Menu - Troubleshooting
 
 1. Operating Systems                1. Memtest86+ 9.10
-2. Troubleshooting                  2. Hiren's BootCD PE 2.0.2
+2. Troubleshooting                  2. Hiren's BootCD PE 2.0.3
                                     3. Ultimate Boot CD 5.3.9
 L. Boot from the local disk
 S. iPXE shell                       B. Back
 ```
+
+The number or letter in front of an entry starts it. On BIOS clients, press Enter as well to open a submenu.
 
 The menu starts the local disk after 30 seconds, so that a computer that boots from the network by accident still starts.
 
@@ -123,24 +136,73 @@ Choose the boot images
 | `pxeboot_memtest` | [Memtest86+](https://www.memtest.org/) | yes | yes | The same file is a Linux kernel and an EFI program |
 | `pxeboot_hirens` | [Hiren's BootCD PE](https://www.hirensbootcd.org/) | yes | yes | [wimboot](https://ipxe.org/wimboot) loads `boot.wim` |
 | `pxeboot_ubuntu` | [Ubuntu](https://ubuntu.com/) desktop | yes | yes | Kernel and initrd, which download the ISO file into memory |
+| `pxeboot_ubuntu2404` | Ubuntu 24.04 desktop | yes | yes | The same as `pxeboot_ubuntu`, so you can offer both |
+| `pxeboot_rocky10`, `pxeboot_rocky9` | [Rocky Linux](https://rockylinux.org/) installer | yes | yes | Kernel, initrd and installer from this server, packages from the internet |
+| `pxeboot_almalinux10`, `pxeboot_almalinux9` | [AlmaLinux](https://almalinux.org/) installer | yes | yes | The same as Rocky Linux |
+| `pxeboot_kali` | [Kali Linux](https://www.kali.org/) installer | yes | yes | Kernel and initrd from this server, the rest from the internet |
+| `pxeboot_parrot` | [Parrot Security](https://parrotsec.org/) live desktop | yes | yes | Kernel and initrd, which load the filesystem into memory |
+| `pxeboot_systemrescue` | [SystemRescue](https://www.system-rescue.org/) | yes | yes | The same as Parrot Security |
+| `pxeboot_clonezilla` | [Clonezilla](https://clonezilla.org/) live | yes | yes | The same as Parrot Security |
+| `pxeboot_rescuezilla` | [Rescuezilla](https://rescuezilla.com/) | yes | yes | Kernel and initrd, which download the ISO file into memory |
 | `pxeboot_ultimatebootcd` | [Ultimate Boot CD](https://www.ultimatebootcd.com/) | yes | no | iPXE offers the ISO file as a network CD-ROM drive |
 
 Set a variable to `true` to add an image, and to `false` to remove it from the menu. Removing an image from the menu does
 not delete its files, see [Operation](#operation).
 
-**Another version:** change the version and the checksum together. For Ubuntu 24.04:
+**Another version:** change the version and the checksum together. For example:
 
 ```yaml
-pxeboot_ubuntu: true
-pxeboot_ubuntu_version: "24.04.4"
-pxeboot_ubuntu_checksum: "sha256:3a4c9877b483ab46d7c3fbe165a0db275e1ae3cfe56a5657e5a47c2f99a99d1e"
+pxeboot_parrot: true
+pxeboot_parrot_version: "<release>"
+pxeboot_parrot_checksum: "sha256:<checksum of the ISO file>"
 ```
+
+**A build of your own under the same version:** change the URL and the checksum. The new file then replaces the old one.
+When the run stops because a client is reading the old medium, unmount that medium yourself with `umount`, and run the role
+again.
 
 **A mirror of your own:** set the URL. The checksum still decides whether the file is accepted.
 
 ```yaml
-pxeboot_hirens_url: "http://mirror.example.com/iso/HBCD_PE_x64_v2.0.2.iso"
+pxeboot_hirens_url: "http://mirror.example.com/iso/HBCD_PE_x64_v2.0.3.iso"
 ```
+
+### Rocky Linux and AlmaLinux
+
+These entries start the graphical installer, and erase nothing until you confirm it there. The installer comes from this
+server. The packages come from `pxeboot_<image>_repository`, by default on the internet, so the clients need access to it.
+
+**Processor:** Rocky Linux 10 and AlmaLinux 10 need a processor of level x86-64-v3, which for Intel means Haswell (2013) or
+later. The same goes for the processor type of a virtual machine, such as `host` on Proxmox VE. AlmaLinux 10 also has a
+build for older processors of level x86-64-v2, Rocky Linux 10 does not:
+
+```yaml
+pxeboot_almalinux10: true
+pxeboot_almalinux10_url: "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64_v2/os/images"
+pxeboot_almalinux10_checksums:
+  vmlinuz: "sha256:69dde428cb1ca356aa171c7f87a4f574f26885aefc9ad841f921aa27a2cc1fcf"
+  initrd: "sha256:2aae091aa23e8d754d599a6975fec1e4ea67e711b3b1122b3ed458f89d9e517c"
+  install: "sha256:9489ba3c49858ef759e38537b8f2d2ed511f181f300ac10470d3056b557fbcb4"
+pxeboot_almalinux10_repository: "https://repo.almalinux.org/almalinux/10/BaseOS/x86_64_v2/os/"
+```
+
+**Newer releases:** both projects remove a minor release from their mirrors after the next one. A server that already has the
+files keeps working. For a new server, set the version and the checksums of the current release, or a URL of an archive.
+
+**Unattended installation:** pass the location of a kickstart file. This does erase the disk of every client that starts it:
+
+```yaml
+pxeboot_rocky9_kernel_args: "inst.ks=http://192.0.2.10/images/rocky9.ks"
+```
+
+### Kali Linux and Parrot Security
+
+Kali Linux publishes its live ISO file only as a torrent, so the role offers the network installer. That installer only
+works with the packages of the same moment, and Kali Linux changes all the time. It therefore has no version: every run of
+the role gets the current one, and checks it against the list of checksums at the same location. Run the role again when the
+installer says that it finds no kernel modules.
+
+Parrot Security starts as a live desktop. The client first loads the whole filesystem into memory, which takes a while.
 
 ### Hiren's BootCD PE
 
@@ -187,7 +249,29 @@ pxeboot_hirens_category: Rescue tools
 - Only enabled images count, so a submenu is never empty.
 - An image with an empty category (`""`) is in the main menu, below the submenus.
 - When `pxeboot_menu_default` is an image in a submenu, the client opens that submenu after `pxeboot_menu_timeout`, and
-  starts the image after the same time again. Other submenus wait for a choice.
+  starts the image after the same time again. Other submenus wait for a choice. BIOS clients start the image right after
+  `pxeboot_menu_timeout`, without opening the submenu.
+
+Change the look of the menu
+---------------------------
+
+The menu has a header with the title, and the entries in a panel below it. You can change the title, the colors and the
+picture, for example to add a logo:
+
+```yaml
+pxeboot_menu_title: Example Company
+pxeboot_menu_background: "{{ playbook_dir }}/files/menu.png"
+pxeboot_menu_color_accent: "#f09632"
+pxeboot_menu_color_selection: "#a8501c"
+```
+
+- The picture is a PNG file of 1024 by 768 pixels on the Ansible controller. Keep the header above row 112 and the panel
+  between rows 160 and 680 and columns 112 and 912, because the text is at fixed places.
+  [files/menu.png](files/menu.png) is an example.
+- Without a picture (`pxeboot_menu_background: ""`) the menu has one background color. UEFI clients show it in a box on a
+  black screen.
+- Write colors as `"#RRGGBB"`, with the quotes: YAML takes the rest for a comment without them.
+- A UEFI client that cannot show the picture gets a black menu with plain colors.
 
 Choose the DHCP mode
 --------------------
@@ -314,6 +398,10 @@ Variables
 | `pxeboot_download_dir` | `/var/cache/pxeboot` | Keeps the archives of iPXE and Memtest86+ |
 | `pxeboot_firewall_enabled` | `true` | Open the ports in ufw or firewalld |
 
+With SELinux, the role sets the type of another `pxeboot_tftp_root`. Files that were already in that directory keep their old
+type, and the services may not read them. Run the role with `--tags prerequisites`, then `restorecon -R` on the directory, and
+then the whole role.
+
 ### Bootloader and menu
 
 | Variable | Default | Description |
@@ -327,7 +415,12 @@ Variables
 | `pxeboot_ipxe_iso_checksum` | of 2.0.0 | Checksum of `ipxe.iso` |
 | `pxeboot_menu_title` | `PXE Boot Menu` | Title of the menu |
 | `pxeboot_menu_timeout` | `30` | Seconds before the default starts. `0` waits for a choice. |
-| `pxeboot_menu_default` | `local` | `local`, `memtest`, `hirens`, `ubuntu` or `ultimatebootcd`. UEFI clients use `local` instead of `ultimatebootcd`. |
+| `pxeboot_menu_default` | `local` | `local`, or the name of an enabled image: `memtest`, `hirens`, `ubuntu`, `ubuntu2404`, `rocky10`, `rocky9`, `almalinux10`, `almalinux9`, `kali`, `parrot`, `systemrescue`, `clonezilla`, `rescuezilla` or `ultimatebootcd`. UEFI clients use `local` instead of `ultimatebootcd`. |
+| `pxeboot_menu_background` | `menu.png` | PNG file behind the menu, on the Ansible controller. The default comes with the role; empty shows only colors. |
+| `pxeboot_menu_color_text` | `"#e6ebf2"` | Text |
+| `pxeboot_menu_color_accent` | `"#2dbeaa"` | Shortcut keys and countdown, only for BIOS clients |
+| `pxeboot_menu_color_selection` | `"#1f6f78"` | Behind the selected entry |
+| `pxeboot_menu_color_background` | `"#181f29"` | Behind the menu when there is no picture |
 
 ### DHCP
 
@@ -355,9 +448,9 @@ Variables
 | `pxeboot_memtest_checksum` | of 9.10 | Checksum of the zip file |
 | `pxeboot_hirens` | `false` | Offer Hiren's BootCD PE |
 | `pxeboot_hirens_category` | `Troubleshooting` | Submenu, or empty for the main menu |
-| `pxeboot_hirens_version` | `"2.0.2"` | Release |
+| `pxeboot_hirens_version` | `"2.0.3"` | Release |
 | `pxeboot_hirens_url` | hirensbootcd.org | Location of the ISO file |
-| `pxeboot_hirens_checksum` | of 2.0.2 | Checksum of the ISO file |
+| `pxeboot_hirens_checksum` | of 2.0.3 | Checksum of the ISO file |
 | `pxeboot_epel_enabled` | `true` | Install `epel-release` on RHEL for wimlib, only with `pxeboot_hirens`. Set it to `false` when you manage EPEL yourself, which is needed on RHEL itself because its repositories have no `epel-release`. |
 | `pxeboot_wimboot_version` | `"2.9.0"` | wimboot release |
 | `pxeboot_wimboot_url` | release page on GitHub | Location of wimboot |
@@ -368,6 +461,68 @@ Variables
 | `pxeboot_ubuntu_url` | releases.ubuntu.com | Location of the desktop ISO file |
 | `pxeboot_ubuntu_checksum` | of 26.04.1 | Checksum of the ISO file |
 | `pxeboot_ubuntu_kernel_args` | `""` | Extra kernel arguments, for example `nomodeset` |
+| `pxeboot_ubuntu2404` | `false` | Offer Ubuntu 24.04 Live |
+| `pxeboot_ubuntu2404_category` | `Operating Systems` | Submenu, or empty for the main menu |
+| `pxeboot_ubuntu2404_version` | `"24.04.5.1"` | Release |
+| `pxeboot_ubuntu2404_url` | releases.ubuntu.com | Location of the desktop ISO file |
+| `pxeboot_ubuntu2404_checksum` | of 24.04.5.1 | Checksum of the ISO file |
+| `pxeboot_ubuntu2404_kernel_args` | `""` | Extra kernel arguments |
+| `pxeboot_rocky10` | `false` | Offer the Rocky Linux 10 installer |
+| `pxeboot_rocky10_category` | `Operating Systems` | Submenu, or empty for the main menu |
+| `pxeboot_rocky10_version` | `"10.3"` | Release of the installer |
+| `pxeboot_rocky10_url` | download.rockylinux.org | Location of the `images` directory of the installer |
+| `pxeboot_rocky10_checksums` | of 10.3 | Checksums of `pxeboot/vmlinuz` (`vmlinuz`), `pxeboot/initrd.img` (`initrd`) and `install.img` (`install`) |
+| `pxeboot_rocky10_repository` | download.rockylinux.org, latest Rocky Linux 10 | BaseOS repository that the client installs from |
+| `pxeboot_rocky10_kernel_args` | `""` | Extra kernel arguments, for example `inst.ks=` for a kickstart file |
+| `pxeboot_rocky9` | `false` | Offer the Rocky Linux 9 installer |
+| `pxeboot_rocky9_category` | `Operating Systems` | Submenu, or empty for the main menu |
+| `pxeboot_rocky9_version` | `"9.9"` | Release of the installer |
+| `pxeboot_rocky9_url` | download.rockylinux.org | Location of the `images` directory of the installer |
+| `pxeboot_rocky9_checksums` | of 9.9 | Checksums of `pxeboot/vmlinuz` (`vmlinuz`), `pxeboot/initrd.img` (`initrd`) and `install.img` (`install`) |
+| `pxeboot_rocky9_repository` | download.rockylinux.org, latest Rocky Linux 9 | BaseOS repository that the client installs from |
+| `pxeboot_rocky9_kernel_args` | `""` | Extra kernel arguments, for example `inst.ks=` for a kickstart file |
+| `pxeboot_almalinux10` | `false` | Offer the AlmaLinux 10 installer |
+| `pxeboot_almalinux10_category` | `Operating Systems` | Submenu, or empty for the main menu |
+| `pxeboot_almalinux10_version` | `"10.3"` | Release of the installer |
+| `pxeboot_almalinux10_url` | repo.almalinux.org | Location of the `images` directory of the installer |
+| `pxeboot_almalinux10_checksums` | of 10.3 | Checksums of `pxeboot/vmlinuz` (`vmlinuz`), `pxeboot/initrd.img` (`initrd`) and `install.img` (`install`) |
+| `pxeboot_almalinux10_repository` | repo.almalinux.org, latest AlmaLinux 10 | BaseOS repository that the client installs from |
+| `pxeboot_almalinux10_kernel_args` | `""` | Extra kernel arguments, for example `inst.ks=` for a kickstart file |
+| `pxeboot_almalinux9` | `false` | Offer the AlmaLinux 9 installer |
+| `pxeboot_almalinux9_category` | `Operating Systems` | Submenu, or empty for the main menu |
+| `pxeboot_almalinux9_version` | `"9.9"` | Release of the installer |
+| `pxeboot_almalinux9_url` | repo.almalinux.org | Location of the `images` directory of the installer |
+| `pxeboot_almalinux9_checksums` | of 9.9 | Checksums of `pxeboot/vmlinuz` (`vmlinuz`), `pxeboot/initrd.img` (`initrd`) and `install.img` (`install`) |
+| `pxeboot_almalinux9_repository` | repo.almalinux.org, latest AlmaLinux 9 | BaseOS repository that the client installs from |
+| `pxeboot_almalinux9_kernel_args` | `""` | Extra kernel arguments, for example `inst.ks=` for a kickstart file |
+| `pxeboot_kali` | `false` | Offer the Kali Linux installer |
+| `pxeboot_kali_category` | `Cybersecurity` | Submenu, or empty for the main menu |
+| `pxeboot_kali_url` | http.kali.org, current installer | Location of the `images` directory of the installer, with its `SHA256SUMS` |
+| `pxeboot_kali_kernel_args` | `""` | Extra kernel arguments, for example for a preseed file |
+| `pxeboot_parrot` | `false` | Offer Parrot Security Live |
+| `pxeboot_parrot_category` | `Cybersecurity` | Submenu, or empty for the main menu |
+| `pxeboot_parrot_version` | `"7.5"` | Release |
+| `pxeboot_parrot_url` | deb.parrot.sh | Location of the ISO file |
+| `pxeboot_parrot_checksum` | of 7.5 | Checksum of the ISO file |
+| `pxeboot_parrot_kernel_args` | `""` | Extra kernel arguments |
+| `pxeboot_systemrescue` | `false` | Offer SystemRescue |
+| `pxeboot_systemrescue_category` | `Troubleshooting` | Submenu, or empty for the main menu |
+| `pxeboot_systemrescue_version` | `"13.04"` | Release |
+| `pxeboot_systemrescue_url` | fastly-cdn.system-rescue.org | Location of the ISO file |
+| `pxeboot_systemrescue_checksum` | of 13.04 | Checksum of the ISO file |
+| `pxeboot_systemrescue_kernel_args` | `""` | Extra kernel arguments, for example `setkmap=nl` |
+| `pxeboot_clonezilla` | `false` | Offer Clonezilla Live |
+| `pxeboot_clonezilla_category` | `Disk Utilities` | Submenu, or empty for the main menu |
+| `pxeboot_clonezilla_version` | `"3.3.5-12"` | Release |
+| `pxeboot_clonezilla_url` | downloads.sourceforge.net | Location of the ISO file |
+| `pxeboot_clonezilla_checksum` | of 3.3.5-12 | Checksum of the ISO file |
+| `pxeboot_clonezilla_kernel_args` | `""` | Extra kernel arguments, for example `locales=en_US.UTF-8 keyboard-layouts=us` |
+| `pxeboot_rescuezilla` | `false` | Offer Rescuezilla |
+| `pxeboot_rescuezilla_category` | `Disk Utilities` | Submenu, or empty for the main menu |
+| `pxeboot_rescuezilla_version` | `"2.6.2"` | Release |
+| `pxeboot_rescuezilla_url` | release page on GitHub | Location of the ISO file |
+| `pxeboot_rescuezilla_checksum` | of 2.6.2 | Checksum of the ISO file |
+| `pxeboot_rescuezilla_kernel_args` | `""` | Extra kernel arguments, for example `nomodeset` |
 | `pxeboot_ultimatebootcd` | `false` | Offer Ultimate Boot CD |
 | `pxeboot_ultimatebootcd_category` | `Troubleshooting` | Submenu, or empty for the main menu |
 | `pxeboot_ultimatebootcd_version` | `"5.3.9"` | Release |
@@ -395,41 +550,46 @@ DHCP              : external - set the options below on the DHCP server of the n
 
 Components
 ----------
-PXE Boot              : enabled and installed
-DHCP server           : disabled
-Proxy-DHCP            : disabled
-Memtest86+            : enabled and installed, version 9.10
-Hiren's BootCD PE     : disabled
-Ubuntu Live           : disabled
-Ultimate Boot CD      : enabled and installed, version 5.3.9 (BIOS only)
+PXE Boot                  : enabled and installed
+DHCP server               : disabled
+Proxy-DHCP                : disabled
+Memtest86+ 9.10           : enabled and installed
+Hiren's BootCD PE 2.0.3   : disabled
+Ubuntu Live 26.04.1       : disabled
+...
+Ultimate Boot CD 5.3.9    : enabled and installed (BIOS only)
 
 Boot menu
 ---------
 Troubleshooting
-  - Memtest86+
-  - Ultimate Boot CD
+  - Memtest86+ 9.10
+  - Ultimate Boot CD 5.3.9
 Default           : local, after 30 seconds
 ```
 
 Operation
 ---------
 
-**Run a part of the role** with tags: `prerequisites`, `pxe`, `dhcp`, `boots`, `memtest`, `hirens`, `ubuntu`,
-`ultimatebootcd`, `menu`, `firewall`, `verify` and `report`.
+**Run a part of the role** with tags: `prerequisites`, `pxe`, `dhcp`, `boots`, `menu`, `firewall`, `verify`, `report`, and the
+name of an image without `pxeboot_`, such as `memtest` or `rocky9`.
 Tags only reach the role when the playbook uses `ansible.builtin.import_role` or `roles:`. With `include_role`, as in the
 examples, Ansible skips the whole role.
 
-**Dry run:** `--check` works. On a server where dnsmasq is not installed yet it stops after the packages.
+**Dry run:** `--check` works. On a server where dnsmasq is not installed yet it stops after the packages. It skips the tasks
+that need a file or a package that only a real run provides. A dry run can still take long when an image is new: for sites that
+redirect, such as that of Hiren's BootCD PE, Ansible downloads the whole file and throws it away.
 
 **Verification:** before the report, the role checks that every bootfile exists and that the web server offers every file
 of the enabled images. Downloads are checked against their checksum.
 
 **Free the space of a disabled image or an old version:** the files are in `images/<image>/<version>` under
-`pxeboot_http_root`. Unmount the medium of Hiren's BootCD PE first, and remove its line from `/etc/fstab`:
+`pxeboot_http_root`. Releases of the same system share a directory, so Rocky Linux 9 is in `images/rocky/9.9`. Kali Linux is
+in `images/kali`, without a version. Hiren's BootCD PE, Parrot Security, SystemRescue, Clonezilla and Rescuezilla have a mounted
+medium. Unmount it first, and remove its line from `/etc/fstab`:
 
 ```shell
-umount /var/lib/tftpboot/images/hirens/2.0.2/media
-rm -r /var/lib/tftpboot/images/hirens/2.0.2
+umount /var/lib/tftpboot/images/hirens/2.0.3/media
+rm -r /var/lib/tftpboot/images/hirens/2.0.3
 ```
 
 **Ports:** 69/udp (TFTP), `pxeboot_http_port`/tcp, 67/udp with the internal or proxy mode, 4011/udp with the proxy mode, and
@@ -454,24 +614,37 @@ Version 3 changes defaults and files:
 - Proxy-DHCP is off by default. Set `pxeboot_dhcp_proxy_enabled: true` to keep it.
 - UEFI clients now get a menu. With an external DHCP server, change the UEFI bootfile from
   `images/troubleshooting/memtest/memtest.efi` to `snponly.efi`. The bootfile for BIOS stays `pxelinux.0`.
-- `pxelinux.cfg/default` no longer holds a menu. The role overwrites entries that you added there.
+- The role generates the menu in `pxelinux.cfg/default`, and overwrites entries that you added there.
 - The old files in `images/operating-systems` and `images/troubleshooting` stay on the server. You can delete them.
 
 What has been tested
 --------------------
 
 Molecule runs the role on Ubuntu 24.04, Ubuntu 26.04, Rocky Linux 9 and Rocky Linux 10. It covers the three DHCP modes,
-BIOS only and UEFI only, a separate HTTP root and port, a second run without changes, and the files and DHCP answers that
-a client receives. A second scenario installs every image on Ubuntu 24.04 and Rocky Linux 9.
+BIOS only and UEFI only, another TFTP root, a separate HTTP root and port, a replaced medium, a second run without changes, and
+the files and DHCP answers that a client receives after a restart of the server. A second scenario installs every image on Ubuntu 24.04 and Rocky Linux 9.
 
-Molecule does not start the images. That was done by hand, with VirtualBox clients that booted from the network:
+Molecule does not start the images. That was done by hand, with VirtualBox and QEMU clients that booted from the network,
+and with the memory in the table under [Requirements](#requirements). The UEFI result of Ubuntu Live 26.04.1 is from
+version 3.0.0 of the collection, which had another menu:
 
 | | BIOS | UEFI |
 | --- | --- | --- |
-| Menu | works | works, with `snponly.efi` and `ipxe.efi` |
+| Menu, with and without a picture | works | works, with `snponly.efi` |
 | Memtest86+ 9.10 | works | works |
-| Hiren's BootCD PE 2.0.2 | desktop, and a program from the share | desktop |
+| Hiren's BootCD PE 2.0.3 | desktop, with the programs of the share | desktop, with the programs of the share |
 | Ubuntu Live 26.04.1 | desktop | desktop |
+| Ubuntu Live 24.04.5.1 | desktop | desktop |
+| Rocky Linux 9.9 | complete installation with a kickstart file | complete installation with a kickstart file |
+| Rocky Linux 10.3 | first page of the installer | first page of the installer |
+| AlmaLinux 9.9 | first page of the installer | first page of the installer |
+| AlmaLinux 10.3 | complete installation with a kickstart file | complete installation with a kickstart file |
+| AlmaLinux 10.3 for x86-64-v2 | complete installation with a kickstart file | not tested |
+| Kali Linux | first page of the installer | installer, until the user accounts |
+| Parrot Security Live 7.5 | desktop | desktop |
+| SystemRescue 13.04 | command line | command line |
+| Clonezilla Live 3.3.5-12 | first page | first page |
+| Rescuezilla 2.6.2 | desktop and the program | desktop and the program |
 | Ultimate Boot CD 5.3.9 | menu and FreeDOS | not supported |
 | Boot from the local disk | works | works |
 | Internal DHCP, proxy-DHCP | works | works |
@@ -483,8 +656,9 @@ Not tested, so check these yourself before you depend on them:
 - The commands for Windows DHCP
 - Hiren's BootCD PE reaching the share after a UEFI boot. The virtual network card of that test had no Windows driver.
 - Ultimate Boot CD's Linux programs, such as Parted Magic. They look for the CD themselves and may not find it.
-- Other versions of the images than the defaults, including the Ubuntu 24.04 example
-- RHEL and AlmaLinux. Only Rocky Linux was used.
+- Other versions of the images than the defaults
+- Backing up or restoring a disk with Clonezilla or Rescuezilla
+- RHEL and AlmaLinux as the server. Only Rocky Linux was used.
 
 Known limitations
 -----------------
@@ -501,6 +675,7 @@ Known limitations
 - Ubuntu keeps the whole ISO file in memory, so it needs a client with much memory. The role lets that file take up to 80%
   of the memory, with a kernel option that Linux has since version 6.18. Older Ubuntu releases ignore the option, and need
   more than twice the size of the ISO file.
+- Parrot Security, SystemRescue, Clonezilla and Rescuezilla are kept in memory as well.
 - 32-bit UEFI and ARM clients are not supported.
 - TFTP, HTTP and the SMB share have no password. Everybody in the network can read the images. Use a separate network when
   that matters.
@@ -520,17 +695,20 @@ tasks/
   pxe.yml                       bootloader.yml and http.yml
   dhcp.yml                      internal, proxy or external mode
   tftp.yml                      dnsmasq
-  boots/                        one file per image
+  boots/                        one file per image, or per group of images
   share.yml                     SMB share for Hiren's BootCD PE
   menu.yml, verify.yml, report.yml
 templates/
-  autoexec.ipxe.j2              the menu
+  autoexec.ipxe.j2              the menu for UEFI clients, and the commands that start an image
+  pxelinux.cfg.j2               the menu for BIOS clients
   boots/                        menu entry per image
   report.txt.j2                 the report
 ```
 
-To add an image: add it to `pxeboot_images` in `vars/main.yml` and to the choices in `meta/argument_specs.yml`, and add `tasks/boots/<id>.yml` and
-`templates/boots/<id>.ipxe.j2`. The menu, the verification and the report then include it.
+To add an image: add it to `pxeboot_images` in `vars/main.yml`, to the tags in `tasks/main.yml` and to the choices in
+`meta/argument_specs.yml`, and add `tasks/boots/<id>.yml` and `templates/boots/<id>.ipxe.j2`. An image that starts like
+another one, such as a new release of AlmaLinux, needs no files of its own: set `recipe` to the name of the existing ones.
+The menu, the verification and the report then include it.
 
 License
 -------

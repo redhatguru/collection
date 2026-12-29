@@ -84,10 +84,13 @@ provisioner:
         pxeboot_test_ip: 10.77.9.12
         pxeboot_uefi_enabled: false
       pxeboot-rocky9:
-        # Memtest86+ is in no category
+        # Memtest86+ is in no category, Clonezilla has a mounted medium, and the TFTP root is in another place
         pxeboot_test_ip: 10.77.9.13
+        pxeboot_tftp_root: /srv/tftp
         pxeboot_memtest_category: ""
+        pxeboot_clonezilla: true
         pxeboot_test_menu:
+          - {name: Disk Utilities, images: [clonezilla]}
           - {name: Troubleshooting, images: []}
         pxeboot_test_main_menu: [memtest]
         pxeboot_memtest: true
@@ -104,7 +107,7 @@ provisioner:
         pxeboot_bios_enabled: false
         pxeboot_uefi_bootfile: ipxe.efi
         pxeboot_http_root: /srv/pxeboot
-        pxeboot_http_port: 8080
+        pxeboot_http_port: 8888
 verifier:
   name: ansible
 ansible:

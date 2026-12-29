@@ -1,5 +1,5 @@
 ---
-# The BIOS clients start PXELINUX, which only loads iPXE with the menu script. That way the DHCP server needs one
+# The BIOS clients start PXELINUX, which shows the menu and starts iPXE with the choice. That way the DHCP server needs one
 # filename, and no rule that tells iPXE from the firmware.
 pxeboot_bios_bootfile: pxelinux.0
 
@@ -14,12 +14,13 @@ pxeboot_image_url: >-
 pxeboot_ipxe_dir: "{{ pxeboot_download_dir }}/ipxe-{{ pxeboot_ipxe_version }}"
 pxeboot_memtest_dir: "{{ pxeboot_image_dir }}/memtest/{{ pxeboot_memtest_version }}"
 pxeboot_hirens_dir: "{{ pxeboot_image_dir }}/hirens/{{ pxeboot_hirens_version }}"
-pxeboot_ubuntu_dir: "{{ pxeboot_image_dir }}/ubuntu/{{ pxeboot_ubuntu_version }}"
+pxeboot_kali_dir: "{{ pxeboot_image_dir }}/kali"
 pxeboot_ultimatebootcd_dir: "{{ pxeboot_image_dir }}/ultimatebootcd/{{ pxeboot_ultimatebootcd_version }}"
 
 pxeboot_hirens_share_name: pxeboot-hirens
 
-# The menu, the checks and the report all use this list. The order is the order of the menu.
+# The menu, the checks and the report all use this list. The order is the order of the menu. A recipe is the name of the
+# task file and the template in boots/ that images share; without it, that is the id.
 pxeboot_images:
   - id: memtest
     label: Memtest86+
@@ -44,10 +45,184 @@ pxeboot_images:
     enabled: "{{ pxeboot_ubuntu | bool }}"
     category: "{{ pxeboot_ubuntu_category | trim }}"
     firmware: [bios, uefi]
+    recipe: ubuntu
+    url: "{{ pxeboot_ubuntu_url }}"
+    checksum: "{{ pxeboot_ubuntu_checksum }}"
+    kernel_args: "{{ pxeboot_ubuntu_kernel_args }}"
+    path: "ubuntu/{{ pxeboot_ubuntu_version }}"
     files:
       - "ubuntu/{{ pxeboot_ubuntu_version }}/vmlinuz"
       - "ubuntu/{{ pxeboot_ubuntu_version }}/initrd"
       - "ubuntu/{{ pxeboot_ubuntu_version }}/ubuntu.iso"
+  - id: ubuntu2404
+    label: Ubuntu Live
+    version: "{{ pxeboot_ubuntu2404_version }}"
+    enabled: "{{ pxeboot_ubuntu2404 | bool }}"
+    category: "{{ pxeboot_ubuntu2404_category | trim }}"
+    firmware: [bios, uefi]
+    recipe: ubuntu
+    url: "{{ pxeboot_ubuntu2404_url }}"
+    checksum: "{{ pxeboot_ubuntu2404_checksum }}"
+    kernel_args: "{{ pxeboot_ubuntu2404_kernel_args }}"
+    path: "ubuntu/{{ pxeboot_ubuntu2404_version }}"
+    files:
+      - "ubuntu/{{ pxeboot_ubuntu2404_version }}/vmlinuz"
+      - "ubuntu/{{ pxeboot_ubuntu2404_version }}/initrd"
+      - "ubuntu/{{ pxeboot_ubuntu2404_version }}/ubuntu.iso"
+  - id: rocky10
+    label: Install Rocky Linux
+    version: "{{ pxeboot_rocky10_version }}"
+    enabled: "{{ pxeboot_rocky10 | bool }}"
+    category: "{{ pxeboot_rocky10_category | trim }}"
+    firmware: [bios, uefi]
+    recipe: anaconda
+    url: "{{ pxeboot_rocky10_url }}"
+    checksums: "{{ pxeboot_rocky10_checksums }}"
+    repository: "{{ pxeboot_rocky10_repository }}"
+    kernel_args: "{{ pxeboot_rocky10_kernel_args }}"
+    path: "rocky/{{ pxeboot_rocky10_version }}"
+    files:
+      - "rocky/{{ pxeboot_rocky10_version }}/vmlinuz"
+      - "rocky/{{ pxeboot_rocky10_version }}/initrd.img"
+      - "rocky/{{ pxeboot_rocky10_version }}/images/install.img"
+  - id: rocky9
+    label: Install Rocky Linux
+    version: "{{ pxeboot_rocky9_version }}"
+    enabled: "{{ pxeboot_rocky9 | bool }}"
+    category: "{{ pxeboot_rocky9_category | trim }}"
+    firmware: [bios, uefi]
+    recipe: anaconda
+    url: "{{ pxeboot_rocky9_url }}"
+    checksums: "{{ pxeboot_rocky9_checksums }}"
+    repository: "{{ pxeboot_rocky9_repository }}"
+    kernel_args: "{{ pxeboot_rocky9_kernel_args }}"
+    path: "rocky/{{ pxeboot_rocky9_version }}"
+    files:
+      - "rocky/{{ pxeboot_rocky9_version }}/vmlinuz"
+      - "rocky/{{ pxeboot_rocky9_version }}/initrd.img"
+      - "rocky/{{ pxeboot_rocky9_version }}/images/install.img"
+  - id: almalinux10
+    label: Install AlmaLinux
+    version: "{{ pxeboot_almalinux10_version }}"
+    enabled: "{{ pxeboot_almalinux10 | bool }}"
+    category: "{{ pxeboot_almalinux10_category | trim }}"
+    firmware: [bios, uefi]
+    recipe: anaconda
+    url: "{{ pxeboot_almalinux10_url }}"
+    checksums: "{{ pxeboot_almalinux10_checksums }}"
+    repository: "{{ pxeboot_almalinux10_repository }}"
+    kernel_args: "{{ pxeboot_almalinux10_kernel_args }}"
+    path: "almalinux/{{ pxeboot_almalinux10_version }}"
+    files:
+      - "almalinux/{{ pxeboot_almalinux10_version }}/vmlinuz"
+      - "almalinux/{{ pxeboot_almalinux10_version }}/initrd.img"
+      - "almalinux/{{ pxeboot_almalinux10_version }}/images/install.img"
+  - id: almalinux9
+    label: Install AlmaLinux
+    version: "{{ pxeboot_almalinux9_version }}"
+    enabled: "{{ pxeboot_almalinux9 | bool }}"
+    category: "{{ pxeboot_almalinux9_category | trim }}"
+    firmware: [bios, uefi]
+    recipe: anaconda
+    url: "{{ pxeboot_almalinux9_url }}"
+    checksums: "{{ pxeboot_almalinux9_checksums }}"
+    repository: "{{ pxeboot_almalinux9_repository }}"
+    kernel_args: "{{ pxeboot_almalinux9_kernel_args }}"
+    path: "almalinux/{{ pxeboot_almalinux9_version }}"
+    files:
+      - "almalinux/{{ pxeboot_almalinux9_version }}/vmlinuz"
+      - "almalinux/{{ pxeboot_almalinux9_version }}/initrd.img"
+      - "almalinux/{{ pxeboot_almalinux9_version }}/images/install.img"
+  - id: kali
+    label: Install Kali Linux
+    version: rolling
+    enabled: "{{ pxeboot_kali | bool }}"
+    category: "{{ pxeboot_kali_category | trim }}"
+    firmware: [bios, uefi]
+    files:
+      - kali/linux
+      - kali/initrd.gz
+  - id: parrot
+    label: Parrot Security Live
+    version: "{{ pxeboot_parrot_version }}"
+    enabled: "{{ pxeboot_parrot | bool }}"
+    category: "{{ pxeboot_parrot_category | trim }}"
+    firmware: [bios, uefi]
+    recipe: live
+    url: "{{ pxeboot_parrot_url }}"
+    checksum: "{{ pxeboot_parrot_checksum }}"
+    path: "parrot/{{ pxeboot_parrot_version }}"
+    kernel: live/vmlinuz
+    initrd: live/initrd.img
+    kernel_args: >-
+      boot=live components hostname=parrot noeject
+      fetch={{ pxeboot_image_url }}/parrot/{{ pxeboot_parrot_version }}/media/live/filesystem.squashfs
+      {{ pxeboot_parrot_kernel_args }}
+    files:
+      - "parrot/{{ pxeboot_parrot_version }}/media/live/vmlinuz"
+      - "parrot/{{ pxeboot_parrot_version }}/media/live/initrd.img"
+      - "parrot/{{ pxeboot_parrot_version }}/media/live/filesystem.squashfs"
+  - id: systemrescue
+    label: SystemRescue
+    version: "{{ pxeboot_systemrescue_version }}"
+    enabled: "{{ pxeboot_systemrescue | bool }}"
+    category: "{{ pxeboot_systemrescue_category | trim }}"
+    firmware: [bios, uefi]
+    recipe: live
+    url: "{{ pxeboot_systemrescue_url }}"
+    checksum: "{{ pxeboot_systemrescue_checksum }}"
+    path: "systemrescue/{{ pxeboot_systemrescue_version }}"
+    kernel: sysresccd/boot/x86_64/vmlinuz
+    initrd: sysresccd/boot/x86_64/sysresccd.img
+    kernel_args: >-
+      archisobasedir=sysresccd ip=dhcp checksum iomem=relaxed
+      archiso_http_srv={{ pxeboot_image_url }}/systemrescue/{{ pxeboot_systemrescue_version }}/media/
+      {{ pxeboot_systemrescue_kernel_args }}
+    files:
+      - "systemrescue/{{ pxeboot_systemrescue_version }}/media/sysresccd/boot/x86_64/vmlinuz"
+      - "systemrescue/{{ pxeboot_systemrescue_version }}/media/sysresccd/boot/x86_64/sysresccd.img"
+      - "systemrescue/{{ pxeboot_systemrescue_version }}/media/sysresccd/x86_64/airootfs.sfs"
+  - id: clonezilla
+    label: Clonezilla Live
+    version: "{{ pxeboot_clonezilla_version }}"
+    enabled: "{{ pxeboot_clonezilla | bool }}"
+    category: "{{ pxeboot_clonezilla_category | trim }}"
+    firmware: [bios, uefi]
+    recipe: live
+    url: "{{ pxeboot_clonezilla_url }}"
+    checksum: "{{ pxeboot_clonezilla_checksum }}"
+    path: "clonezilla/{{ pxeboot_clonezilla_version }}"
+    kernel: live/vmlinuz
+    initrd: live/initrd.img
+    kernel_args: >-
+      boot=live union=overlay username=user config components noswap noeject edd=on enforcing=0 net.ifnames=0 locales=
+      keyboard-layouts= ocs_live_run=ocs-live-general ocs_live_batch=no
+      fetch={{ pxeboot_image_url }}/clonezilla/{{ pxeboot_clonezilla_version }}/media/live/filesystem.squashfs
+      {{ pxeboot_clonezilla_kernel_args }}
+    files:
+      - "clonezilla/{{ pxeboot_clonezilla_version }}/media/live/vmlinuz"
+      - "clonezilla/{{ pxeboot_clonezilla_version }}/media/live/initrd.img"
+      - "clonezilla/{{ pxeboot_clonezilla_version }}/media/live/filesystem.squashfs"
+  - id: rescuezilla
+    label: Rescuezilla
+    version: "{{ pxeboot_rescuezilla_version }}"
+    enabled: "{{ pxeboot_rescuezilla | bool }}"
+    category: "{{ pxeboot_rescuezilla_category | trim }}"
+    firmware: [bios, uefi]
+    recipe: live
+    url: "{{ pxeboot_rescuezilla_url }}"
+    checksum: "{{ pxeboot_rescuezilla_checksum }}"
+    path: "rescuezilla/{{ pxeboot_rescuezilla_version }}"
+    kernel: casper/vmlinuz
+    initrd: casper/initrd.lz
+    kernel_args: >-
+      boot=casper ip=dhcp noprompt fsck.mode=skip edd=on initramfs_options=size=80%
+      iso-url={{ pxeboot_image_url }}/rescuezilla/{{ pxeboot_rescuezilla_version }}/rescuezilla.iso
+      {{ pxeboot_rescuezilla_kernel_args }}
+    files:
+      - "rescuezilla/{{ pxeboot_rescuezilla_version }}/media/casper/vmlinuz"
+      - "rescuezilla/{{ pxeboot_rescuezilla_version }}/media/casper/initrd.lz"
+      - "rescuezilla/{{ pxeboot_rescuezilla_version }}/rescuezilla.iso"
   - id: ultimatebootcd
     label: Ultimate Boot CD
     version: "{{ pxeboot_ultimatebootcd_version }}"
@@ -81,7 +256,9 @@ pxeboot_firewall_ports: >-
 
 pxeboot_tftp_files: >-
   {{ ['autoexec.ipxe']
-     + ([pxeboot_bios_bootfile, 'ldlinux.c32', 'pxelinux.cfg/default', 'ipxe.lkrn'] if pxeboot_bios_enabled | bool else [])
+     + (['menu.png'] if pxeboot_menu_background | length > 0 else [])
+     + ((pxeboot_bios_files | map('basename') | list + ['pxelinux.cfg/default', 'ipxe.lkrn'])
+        if pxeboot_bios_enabled | bool else [])
      + ([pxeboot_uefi_bootfile] if pxeboot_uefi_enabled | bool else []) }}
 
 pxeboot_bootloader_sources: >-

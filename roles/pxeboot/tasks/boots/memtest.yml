@@ -35,8 +35,12 @@
         src: "{{ pxeboot_download_dir }}/memtest-{{ pxeboot_memtest_version }}.zip"
         dest: "{{ pxeboot_download_dir }}/memtest-{{ pxeboot_memtest_version }}"
         remote_src: true
-        creates: "{{ pxeboot_download_dir }}/memtest-{{ pxeboot_memtest_version }}/{{ pxeboot_memtest_binary }}"
+        creates: >-
+          {{ omit if pxeboot_memtest_archive is changed
+          else pxeboot_download_dir ~ '/memtest-' ~ pxeboot_memtest_version ~ '/' ~ pxeboot_memtest_binary }}
       become: true
+      # A dry run has not downloaded the archive.
+      when: not (ansible_check_mode and pxeboot_memtest_archive is changed)
 
     - name: "ALL | Ensure the boot images hold Memtest86+"
       # One file for both firmware types: it is a Linux kernel and an EFI program at the same time.
@@ -48,3 +52,4 @@
         group: root
         mode: "0644"
       become: true
+      when: not (ansible_check_mode and pxeboot_memtest_archive is changed)

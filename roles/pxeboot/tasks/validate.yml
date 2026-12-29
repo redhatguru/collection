@@ -37,6 +37,25 @@
       ({{ pxeboot_images_enabled | map(attribute='id') | join(', ') | default('none is enabled', true) }}).
     quiet: true
 
+- name: "ALL | Ensure the colors of the menu are valid"
+  ansible.builtin.assert:
+    that: item is match('#[0-9a-fA-F]{6}$')
+    fail_msg: "'{{ item }}' is not a color for the menu. Write it as '#RRGGBB', with quotes."
+    quiet: true
+  loop:
+    - "{{ pxeboot_menu_color_text }}"
+    - "{{ pxeboot_menu_color_accent }}"
+    - "{{ pxeboot_menu_color_selection }}"
+    - "{{ pxeboot_menu_color_background }}"
+
+- name: "ALL | Ensure every enabled image has a directory of its own"
+  ansible.builtin.assert:
+    that: pxeboot_image_paths | length == pxeboot_image_paths | unique | length
+    fail_msg: "Two enabled images share a directory ({{ pxeboot_image_paths | sort | join(', ') }}). Give them another version."
+    quiet: true
+  vars:
+    pxeboot_image_paths: "{{ pxeboot_images_enabled | selectattr('path', 'defined') | map(attribute='path') | list }}"
+
 - name: "ALL | Ensure HTTP is enabled for the images that need it"
   ansible.builtin.assert:
     that: >-

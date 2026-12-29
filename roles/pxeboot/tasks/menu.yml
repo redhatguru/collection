@@ -1,5 +1,5 @@
 ---
-- name: "ALL | Ensure the boot menu lists the enabled images"
+- name: "ALL | Ensure the script for iPXE holds the menu and the enabled images"
   ansible.builtin.template:
     src: autoexec.ipxe.j2
     dest: "{{ pxeboot_tftp_root }}/autoexec.ipxe"
@@ -7,3 +7,37 @@
     group: root
     mode: "0644"
   become: true
+
+- name: "ALL | Ensure the picture behind the menu exists"
+  ansible.builtin.copy:
+    src: "{{ pxeboot_menu_background }}"
+    dest: "{{ pxeboot_tftp_root }}/menu.png"
+    owner: root
+    group: root
+    mode: "0644"
+  become: true
+  when: pxeboot_menu_background | length > 0
+
+- name: "ALL | Ensure the PXELINUX configuration directory exists"
+  ansible.builtin.file:
+    path: "{{ pxeboot_tftp_root }}/pxelinux.cfg"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  register: pxeboot_pxelinux_directory
+  become: true
+  when: pxeboot_bios_enabled | bool
+
+- name: "ALL | Ensure PXELINUX shows the menu to BIOS clients"
+  ansible.builtin.template:
+    src: pxelinux.cfg.j2
+    dest: "{{ pxeboot_tftp_root }}/pxelinux.cfg/default"
+    owner: root
+    group: root
+    mode: "0644"
+  become: true
+  # A dry run cannot write into a directory that it only would have created.
+  when:
+    - pxeboot_bios_enabled | bool
+    - not (ansible_check_mode and pxeboot_pxelinux_directory is changed)

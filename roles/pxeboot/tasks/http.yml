@@ -23,6 +23,17 @@
   become: true
   when: pxeboot_http_context is not skipped
 
+- name: "RHEL | Ensure SELinux lets nginx use the HTTP port"
+  community.general.seport:
+    ports: "{{ pxeboot_http_port }}"
+    proto: tcp
+    setype: http_port_t
+    state: present
+  become: true
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - ansible_facts['selinux']['status'] | default('disabled') == 'enabled'
+
 - name: "ALL | Ensure nginx serves the HTTP root"
   ansible.builtin.template:
     src: nginx.conf.j2
@@ -32,6 +43,7 @@
     mode: "0644"
     validate: "nginx -t -c %s"
   become: true
+  when: not ansible_check_mode or 'nginx.service' in ansible_facts['services'] | default({})
   notify: "ALL | Restart nginx"
 
 - name: "ALL | Ensure nginx is enabled and running"

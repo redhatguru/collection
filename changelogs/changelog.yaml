@@ -143,3 +143,22 @@ releases:
         - pxeboot - The report shows the address of pxeboot_interface instead of that of the default route.
         - pxeboot - Running a part of the role with tags works.
         - pxeboot - Restart a service right after its configuration changes, so that a run that stops at a download does not leave the old configuration active.
+  3.1.0:
+    release_date: '2026-12-29'
+    changes:
+      release_summary: The pxeboot role has a boot menu with a new look, and offers ten more images.
+      minor_changes:
+        - pxeboot - The menu has a header, a picture and dark colors instead of the blue screen, for BIOS and UEFI clients.
+        - pxeboot - Add pxeboot_menu_background and the pxeboot_menu_color variables to change the picture and the colors.
+        - pxeboot - PXELINUX shows the menu to BIOS clients, because iPXE for BIOS has no colors. iPXE still starts the images.
+        - pxeboot - Add Ubuntu 24.04 Live, and the installers of Rocky Linux 9 and 10 and AlmaLinux 9 and 10, in the category Operating Systems.
+        - pxeboot - Add the Kali Linux installer and Parrot Security Live, in the category Cybersecurity.
+        - pxeboot - Add SystemRescue in the category Troubleshooting, and Clonezilla Live and Rescuezilla in the category Disk Utilities.
+        - pxeboot - The report shows the version of an image next to its name.
+      bugfixes:
+        - pxeboot - Start dnsmasq at boot when the network is not up yet. It stopped with an unknown interface, so the server did not answer clients after a restart.
+        - pxeboot - Update Hiren's BootCD PE to 2.0.3. Its website no longer offers 2.0.2, so new installations failed.
+        - pxeboot - Use the new file when the URL and the checksum of an image or of iPXE change under the same version. The old content stayed active.
+        - pxeboot - Finish a dry run on a server where an earlier run stopped halfway, or where a component is enabled later.
+        - pxeboot - Set the SELinux type of a pxeboot_tftp_root in another place, and allow nginx to use any pxeboot_http_port.
+        - pxeboot - Stop when two enabled images share a directory, instead of overwriting one with the other.

@@ -1,0 +1,38 @@
+---
+- name: "ALL | Ensure the directories for the installer exist"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ pxeboot_image_dir }}/{{ pxeboot_image.path }}"
+    - "{{ pxeboot_image_dir }}/{{ pxeboot_image.path }}/images"
+  register: pxeboot_anaconda_directory
+  become: true
+
+- name: "ALL | Download the installer"
+  ansible.builtin.get_url:
+    url: "{{ pxeboot_image.url }}/{{ item.src }}"
+    dest: "{{ pxeboot_image_dir }}/{{ pxeboot_image.path }}/{{ item.dest }}"
+    checksum: "{{ pxeboot_image.checksums[item.checksum] }}"
+    # The default is the home directory of the user, which may not have room for the image.
+    tmp_dest: "{{ pxeboot_image_dir }}/{{ pxeboot_image.path }}"
+    timeout: 60
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - {src: pxeboot/vmlinuz, dest: vmlinuz, checksum: vmlinuz}
+    - {src: pxeboot/initrd.img, dest: initrd.img, checksum: initrd}
+    - {src: install.img, dest: images/install.img, checksum: install}
+  loop_control:
+    label: "{{ pxeboot_image.label }} {{ pxeboot_image.version }}, {{ item.dest }}"
+  register: pxeboot_anaconda_files
+  until: pxeboot_anaconda_files is succeeded
+  retries: 3
+  delay: 10
+  become: true
+  # A dry run cannot download into a directory that it only would have created.
+  when: not (ansible_check_mode and pxeboot_anaconda_directory is changed)
