@@ -14,6 +14,8 @@
   when: postgresql_major_upgrade_backup_before | bool
 
 - name: "ALL | Dump the whole server before anything is touched"
+  # No module makes a dump of the whole server. community.postgresql.postgresql_db dumps one database,
+  # without the users.
   ansible.builtin.command:
     argv:
       - "{{ postgresql_major_upgrade_old_bin_dir }}/pg_dumpall"
@@ -36,19 +38,26 @@
   ansible.builtin.import_tasks: repository-Debian.yml
   when: ansible_facts['os_family'] == 'Debian'
 
-- name: "RHEL | Ensure the packages of the new major version are installed next to the old ones"
-  ansible.builtin.import_tasks: packages-RedHat.yml
-  when: ansible_facts['os_family'] == 'RedHat'
-
-- name: "DEBIAN | Ensure the packages of the new major version are installed next to the old ones"
-  ansible.builtin.import_tasks: packages-Debian.yml
-  when: ansible_facts['os_family'] == 'Debian'
+# The rescue removes only what this upgrade added: a package the old server's
+# extensions need can be in postgresql_extra_packages as well.
+- name: "ALL | Record which packages were installed before the upgrade"
+  ansible.builtin.set_fact:
+    postgresql_major_upgrade_packages_before: "{{ ansible_facts['packages'].keys() | list }}"
 
 - name: "ALL | Move the data into a new cluster, or fall back to the old one"
   block:
+    - name: "RHEL | Ensure the packages of the new major version are installed next to the old ones"
+      ansible.builtin.import_tasks: packages-RedHat.yml
+      when: ansible_facts['os_family'] == 'RedHat'
+
+    - name: "DEBIAN | Ensure the packages of the new major version are installed next to the old ones"
+      ansible.builtin.import_tasks: packages-Debian.yml
+      when: ansible_facts['os_family'] == 'Debian'
+
     # On Ubuntu the packages just created this, with whatever the system's
     # defaults are. That is what a new cluster must not have, so it goes.
     - name: "DEBIAN | Ensure the cluster the packages created is gone"
+      # No module knows the clusters of postgresql-common.
       ansible.builtin.command:
         argv: [pg_dropcluster, --stop, "{{ postgresql_version }}", main]
         removes: "{{ postgresql_data_dir }}/PG_VERSION"
@@ -63,6 +72,7 @@
       when: ansible_facts['os_family'] == 'RedHat'
 
     - name: "DEBIAN | Ensure a new cluster exists, created the way the old one was"
+      # No module creates a cluster.
       ansible.builtin.command:
         argv: >-
           {{ ['pg_createcluster',
@@ -76,6 +86,7 @@
       when: ansible_facts['os_family'] == 'Debian'
 
     - name: "RHEL | Ensure a new cluster exists, created the way the old one was"
+      # No module creates a cluster. This is the script of the package.
       ansible.builtin.command:
         argv: ["{{ postgresql_bin_dir }}/postgresql-{{ postgresql_version }}-setup", initdb]
         creates: "{{ postgresql_data_dir }}/PG_VERSION"
@@ -100,6 +111,7 @@
       become: true
 
     - name: "ALL | Check that pg_upgrade can move this cluster"
+      # No module runs pg_upgrade.
       ansible.builtin.command:
         argv: "{{ postgresql_major_upgrade_command + ['--check'] }}"
         chdir: "{{ postgresql_major_upgrade_work_dir }}"
@@ -108,6 +120,7 @@
       changed_when: false
 
     - name: "ALL | Move the data into the new cluster"
+      # No module runs pg_upgrade.
       ansible.builtin.command:
         argv: "{{ postgresql_major_upgrade_command }}"
         chdir: "{{ postgresql_major_upgrade_work_dir }}"
@@ -125,6 +138,7 @@
       register: postgresql_major_upgrade_old_control
 
     - name: "DEBIAN | Ensure the failed new cluster is gone"
+      # No module knows the clusters of postgresql-common.
       ansible.builtin.command:
         argv: [pg_dropcluster, --stop, "{{ postgresql_version }}", main]
         removes: "{{ postgresql_data_dir }}/PG_VERSION"
@@ -142,27 +156,40 @@
         - ansible_facts['os_family'] == 'RedHat'
         - not postgresql_major_upgrade_old_control.stat.exists
 
+    - name: "ALL | Collect the packages the failed upgrade left behind"
+      ansible.builtin.package_facts:
+        manager: "{{ 'rpm' if ansible_facts['os_family'] == 'RedHat' else 'apt' }}"
+
     # Left installed, they would make the normal playbooks refuse this host as
-    # one that is halfway through an upgrade.
+    # one that is halfway through an upgrade. The server packages always go, also
+    # when an earlier attempt installed them.
+    - name: "ALL | Determine which packages have to go"
+      ansible.builtin.set_fact:
+        postgresql_major_upgrade_packages_added: >-
+          {{ (postgresql_packages
+              + postgresql_extra_package_names | difference(postgresql_major_upgrade_packages_before))
+             | intersect(ansible_facts['packages'].keys() | list) }}
+
     - name: "DEBIAN | Ensure the new packages are no longer held"
       ansible.builtin.dpkg_selections:
         name: "{{ item }}"
         selection: install
       become: true
-      loop: "{{ postgresql_packages }}"
+      loop: "{{ postgresql_packages | intersect(ansible_facts['packages'].keys() | list) }}"
       when:
         - ansible_facts['os_family'] == 'Debian'
         - not postgresql_major_upgrade_old_control.stat.exists
 
     - name: "DEBIAN | Ensure the new packages are removed"
       ansible.builtin.apt:
-        name: "{{ postgresql_packages + postgresql_extra_packages }}"
+        name: "{{ postgresql_major_upgrade_packages_added }}"
         state: absent
         purge: true
       become: true
       when:
         - ansible_facts['os_family'] == 'Debian'
         - not postgresql_major_upgrade_old_control.stat.exists
+        - postgresql_major_upgrade_packages_added | length > 0
 
     - name: "RHEL | Ensure the new packages are no longer locked"
       community.general.dnf_versionlock:
@@ -175,12 +202,13 @@
 
     - name: "RHEL | Ensure the new packages are removed"
       ansible.builtin.dnf:
-        name: "{{ postgresql_packages + postgresql_extra_packages }}"
+        name: "{{ postgresql_major_upgrade_packages_added }}"
         state: absent
       become: true
       when:
         - ansible_facts['os_family'] == 'RedHat'
         - not postgresql_major_upgrade_old_control.stat.exists
+        - postgresql_major_upgrade_packages_added | length > 0
 
     - name: "ALL | Ensure the old server is running again"
       ansible.builtin.systemd_service:
@@ -196,7 +224,7 @@
           '{{ ansible_failed_task.name }}'.
           {{ 'PostgreSQL ' ~ postgresql_major_upgrade_old_major
              ~ ' is running again with its data untouched, and the new packages are gone.'
-             ~ ' pg_upgrade explains itself in its output above.'
+             ~ ' The output above shows what went wrong.'
              if not postgresql_major_upgrade_old_control.stat.exists
              else 'pg_upgrade had started linking, so the old cluster can no longer be started.'
                   ~ ' Restore the dump in ' ~ postgresql_major_upgrade_backup_dir ~ '.' }}
@@ -209,102 +237,3 @@
     group: postgres
     mode: "0600"
   become: true
-
-# It would otherwise come back at the next reboot, on the same port as the new one.
-- name: "DEBIAN | Ensure the old cluster is not started at boot"
-  ansible.builtin.copy:
-    dest: "/etc/postgresql/{{ postgresql_major_upgrade_old_major }}/main/start.conf"
-    content: "manual\n"
-    owner: postgres
-    group: postgres
-    mode: "0644"
-  become: true
-  when: ansible_facts['os_family'] == 'Debian'
-
-- name: "RHEL | Ensure the old server is not started at boot"
-  ansible.builtin.systemd_service:
-    name: "{{ postgresql_major_upgrade_old_service }}"
-    enabled: false
-  become: true
-  when: ansible_facts['os_family'] == 'RedHat'
-
-- name: "ALL | Ensure the new server is enabled and running"
-  ansible.builtin.systemd_service:
-    name: "{{ postgresql_cluster_service_name }}"
-    state: started
-    enabled: true
-    daemon_reload: true
-  become: true
-
-- name: "ALL | Apply any pending restart before using the new server"
-  ansible.builtin.meta: flush_handlers
-
-- name: "ALL | Verify the new server is running the release that is installed"
-  ansible.builtin.import_tasks: validate.yml
-
-- name: "ALL | Ensure the postgres superuser has the configured password"
-  community.postgresql.postgresql_user:
-    name: postgres
-    password: "{{ postgresql_root_password }}"
-    login_port: "{{ postgresql_port | int }}"
-  become: true
-  become_user: postgres
-  no_log: "{{ postgresql_no_log | bool }}"
-
-# pg_upgrade writes this when an extension has a newer version in the new major.
-- name: "ALL | Check whether pg_upgrade left extensions to update"
-  ansible.builtin.stat:
-    path: "{{ postgresql_major_upgrade_work_dir }}/update_extensions.sql"
-  become: true
-  register: postgresql_major_upgrade_extensions
-
-- name: "ALL | Update the extensions pg_upgrade found"
-  ansible.builtin.command:
-    argv:
-      - "{{ postgresql_bin_dir }}/psql"
-      - --port={{ postgresql_port }}
-      - --dbname=postgres
-      - --set=ON_ERROR_STOP=1
-      - "--file={{ postgresql_major_upgrade_work_dir }}/update_extensions.sql"
-  become: true
-  become_user: postgres
-  changed_when: true
-  when: postgresql_major_upgrade_extensions.stat.exists
-
-# pg_upgrade does not bring all of the planner's statistics along, so until this
-# has run the first queries on the new server can be very slow.
-- name: "ALL | Rebuild the planner statistics"
-  ansible.builtin.command:
-    argv:
-      - "{{ postgresql_bin_dir }}/vacuumdb"
-      - --port={{ postgresql_port }}
-      - --all
-      - --analyze-in-stages
-  become: true
-  become_user: postgres
-  changed_when: true
-
-# The jobs name the old major's pg_dump, which refuses a newer server and is gone
-# after the cleanup. Nothing would report that until someone needed a backup.
-- name: "ALL | Ensure the scheduled backups use the new major version's pg_dump"
-  ansible.builtin.import_tasks: backup.yml
-  when:
-    - postgresql_backup_enabled | bool
-    - postgresql_databases | length > 0
-
-- name: "ALL | Ensure pg_upgrade's leftover scripts are gone"
-  ansible.builtin.file:
-    path: "{{ postgresql_major_upgrade_work_dir }}/{{ item }}"
-    state: absent
-  become: true
-  loop:
-    - update_extensions.sql
-    - delete_old_cluster.sh
-
-- name: "ALL | Report the completed upgrade"
-  ansible.builtin.debug:
-    msg:
-      - "Upgraded            : PostgreSQL {{ postgresql_major_upgrade_old_major }} -> {{ postgresql_installed_version }}"
-      - "Old cluster         : {{ postgresql_major_upgrade_old_data_dir }}, stopped"
-      - "Way back            : see 'Going back' in roles/postgresql/README.md"
-      - "When you are sure   : playbooks/postgresql-major-upgrade-cleanup.yml removes the old cluster for good"

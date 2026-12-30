@@ -14,6 +14,17 @@
       vars:
         postgresql_package_version: "{{ postgresql_test_target_version }}"
 
+    - name: "ALL | Ensure there is a job left from before release 4.0.0"
+      ansible.builtin.cron:
+        name: PostgreSQL backup retention for molecule_awx
+        cron_file: postgresql-backup-molecule_awx
+        user: postgres
+        minute: "30"
+        hour: "2"
+        job: find /var/backups/molecule-postgresql -name 'molecule_awx_*.sql.gz' -mtime +30 -delete
+      become: true
+      changed_when: false
+
     - name: "ALL | Ensure the extension that needs the newest release is there"
       ansible.builtin.include_role:
         name: postgresql

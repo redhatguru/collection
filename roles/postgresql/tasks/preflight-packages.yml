@@ -1,0 +1,23 @@
+---
+- name: "ALL | Ensure the pinned release is written as a string"
+  ansible.builtin.assert:
+    that:
+      - postgresql_package_version is string
+    fail_msg: >-
+      Put postgresql_package_version between quotes. Without them YAML reads
+      17.10 as the number 17.1.
+    quiet: true
+
+- name: "ALL | Ensure every package for an extension has a name and a version"
+  ansible.builtin.assert:
+    that:
+      - postgresql_extra_packages | reject('mapping') | list | length == 0
+      - postgresql_extra_packages | select('mapping') | rejectattr('name', 'defined') | list | length == 0
+      - postgresql_extra_packages | select('mapping') | rejectattr('version', 'defined') | list | length == 0
+      - postgresql_extra_packages | select('mapping') | map(attribute='version', default='') | reject('string') | list | length == 0
+      - postgresql_extra_packages | select('mapping') | map(attribute='version', default='') | reject('match', '.') | list | length == 0
+    fail_msg: >-
+      Every entry in postgresql_extra_packages needs a `name` and a `version`
+      between quotes, for example name: postgresql-17-pgvector and
+      version: "0.8.7". See roles/postgresql/README.md.
+    quiet: true

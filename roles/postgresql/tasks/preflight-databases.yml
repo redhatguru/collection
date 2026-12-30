@@ -51,6 +51,9 @@
       {{ postgresql_database_users | map(attribute='user') | community.general.counter
          | dict2items | selectattr('value', 'gt', 1) | map(attribute='key') | list }}
 
+- name: "ALL | Ensure the backup settings are valid"
+  ansible.builtin.import_tasks: preflight-backup.yml
+
 - name: "ALL | Check that PostgreSQL is installed on this host"
   ansible.builtin.stat:
     path: "{{ postgresql_bin_dir }}/psql"
@@ -62,5 +65,5 @@
       - postgresql_psql_binary.stat.exists
     fail_msg: >-
       PostgreSQL {{ postgresql_version }} is not installed on
-      {{ inventory_hostname }}. Run playbooks/postgresql-install.yml first.
+      {{ inventory_hostname }}. Run examples/postgresql/postgresql-install.yml first.
     quiet: true

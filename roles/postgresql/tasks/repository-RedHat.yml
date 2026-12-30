@@ -36,6 +36,8 @@
 # The distribution's module otherwise hides the PGDG packages. EL10 has no
 # modules any more.
 - name: "RHEL | Ensure the distribution's own PostgreSQL module is disabled"
+  # No module disables a dnf module without installing something: ansible.builtin.dnf only takes streams
+  # to install or remove.
   ansible.builtin.command:
     argv: [dnf, -qy, module, disable, postgresql]
   become: true

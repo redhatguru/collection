@@ -8,7 +8,7 @@ postgresql_supported_os_families:
   - RedHat
 
 postgresql_service_name: >-
-  {{ 'postgresql-' + postgresql_version if ansible_facts['os_family'] == 'RedHat' else 'postgresql' }}
+  {{ 'postgresql-' ~ postgresql_version if ansible_facts['os_family'] == 'RedHat' else 'postgresql' }}
 
 # What gets pinned and held. postgresql-contrib-17 is missing on Ubuntu on
 # purpose: there it is a virtual package postgresql-17 provides, and apt cannot
@@ -34,12 +34,25 @@ postgresql_package_specs: >-
           | map('regex_replace', '$', postgresql_package_version_separator ~ postgresql_package_version ~ '-*')
           | list }}
 
+postgresql_extra_package_names: "{{ postgresql_extra_packages | map(attribute='name') | list }}"
+# A version with a dash in it already names the package revision.
+postgresql_extra_package_specs: >-
+  {%- set specs = [] -%}
+  {%- for package in postgresql_extra_packages -%}
+  {%- set revision = '' if '-' in package.version else '-*' -%}
+  {%- set _ = specs.append(package.name ~ postgresql_package_version_separator ~ package.version ~ revision) -%}
+  {%- endfor -%}
+  {{ specs }}
+
+# A dry run cannot install the packages, and everything after them needs them.
+postgresql_dry_run_without_packages: "{{ ansible_check_mode and postgresql_installed_version | length == 0 }}"
+
 # The package that says which release this host runs, and the name pattern of
 # that same package for any other major version.
 postgresql_server_package: >-
-  {{ 'postgresql' + postgresql_version + '-server'
+  {{ 'postgresql' ~ postgresql_version ~ '-server'
      if ansible_facts['os_family'] == 'RedHat'
-     else 'postgresql-' + postgresql_version }}
+     else 'postgresql-' ~ postgresql_version }}
 postgresql_server_package_pattern: >-
   {{ '^postgresql[0-9]+-server$' if ansible_facts['os_family'] == 'RedHat' else '^postgresql-[0-9]+$' }}
 
@@ -56,6 +69,10 @@ postgresql_password_placeholders:
   - "ChangeMeToo123!"
   - "changeme"
 
+# Cron on Debian skips files with a dot in their name.
+postgresql_backup_script: /usr/local/bin/postgresql-backup
+postgresql_backup_cron_prefix: postgresql-backup-
+
 # Every user of every database. A user under two databases with one password is
 # one entry, and with two passwords it is two: that is what preflight checks.
 postgresql_database_users: "{{ postgresql_databases | map(attribute='users') | flatten | unique }}"
@@ -65,20 +82,24 @@ postgresql_database_users: "{{ postgresql_databases | map(attribute='users') | f
 # --------------------------------------------------------------------------
 
 postgresql_data_dir: >-
-  {{ '/var/lib/pgsql/' + postgresql_version + '/data'
+  {{ '/var/lib/pgsql/' ~ postgresql_version ~ '/data'
      if ansible_facts['os_family'] == 'RedHat'
-     else '/var/lib/postgresql/' + postgresql_version + '/main' }}
+     else '/var/lib/postgresql/' ~ postgresql_version ~ '/main' }}
 
 # The unit of the cluster itself. On Debian `postgresql` is an empty parent unit,
 # which says nothing about whether a given cluster is up.
 postgresql_cluster_service_name: >-
-  {{ 'postgresql-' + postgresql_version
+  {{ 'postgresql-' ~ postgresql_version
      if ansible_facts['os_family'] == 'RedHat'
-     else 'postgresql@' + postgresql_version + '-main' }}
+     else 'postgresql@' ~ postgresql_version ~ '-main' }}
 
 # Written once the upgrade has succeeded. It lives in the data directory so that
 # it cannot outlive the cluster it speaks for.
 postgresql_major_upgrade_marker: "{{ postgresql_data_dir }}/ansible-major-upgrade-done"
+
+# Written once the work after pg_upgrade is done too, so that a run that stopped in
+# between can be finished by the next one.
+postgresql_major_upgrade_finished_marker: "{{ postgresql_data_dir }}/ansible-major-upgrade-finished"
 
 # pg_upgrade writes its scripts and its socket in its working directory, which
 # postgres has to be able to write to.

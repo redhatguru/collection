@@ -1,0 +1,249 @@
+---
+argument_specs:
+  main:
+    short_description: Install PostgreSQL and create its databases
+    options: &options
+      postgresql_version:
+        type: str
+        default: "17"
+        description: Major version of PostgreSQL.
+      postgresql_package_version:
+        type: str
+        default: ""
+        description: Minor release to install and hold, between quotes. Empty installs the newest, and leaves an installed host as it is.
+      postgresql_package_hold:
+        type: bool
+        default: true
+        description: Hold the packages at their installed release.
+      postgresql_extra_packages:
+        type: list
+        default: []
+        elements: raw
+        description: Packages that extensions need. Each entry has a name, and a version between quotes.
+      postgresql_apt_repository_url:
+        type: str
+        default: https://apt.postgresql.org/pub/repos/apt
+        description: Location of the apt repository, or of a mirror.
+      postgresql_apt_repository_key_url:
+        type: str
+        default: https://www.postgresql.org/media/keys/ACCC4CF8.asc
+        description: Location of the signing key of the apt repository.
+      postgresql_apt_repository_suite:
+        type: str
+        description: Suite of the apt repository. The default follows the Ubuntu release.
+      postgresql_apt_repository_components:
+        type: str
+        default: main
+        description: Components of the apt repository.
+      postgresql_yum_repository_url:
+        type: str
+        description: Location of the yum repository, or of a mirror. The default follows the release of the host.
+      postgresql_yum_repository_key_url:
+        type: str
+        default: https://download.postgresql.org/pub/repos/yum/keys/PGDG-RPM-GPG-KEY-RHEL
+        description: Location of the signing key of the yum repository.
+      postgresql_conf_dir:
+        type: path
+        description: Directory of the configuration. The default depends on the OS family.
+      postgresql_hba:
+        type: path
+        description: Location of pg_hba.conf.
+      postgresql_conf:
+        type: path
+        description: Location of postgresql.conf.
+      postgresql_bin_dir:
+        type: path
+        description: Directory of the PostgreSQL programs. The default depends on the OS family.
+      postgresql_port:
+        type: int
+        default: 5432
+        description: Port the server listens on.
+      postgresql_listen_addresses:
+        type: str
+        default: "*"
+        description: Addresses the server listens on.
+      postgresql_auth_method:
+        type: str
+        default: scram-sha-256
+        description: Method for password logins in pg_hba.conf.
+      postgresql_password_encryption:
+        type: str
+        default: scram-sha-256
+        description: How passwords are stored.
+      postgresql_settings:
+        type: dict
+        default: {}
+        description: Anything else that postgresql.conf accepts.
+      postgresql_allow_subnet:
+        type: str
+        default: 127.0.0.1/32
+        description: Network that may log in, for pg_hba.conf and the firewall.
+      postgresql_hba_entries:
+        type: list
+        elements: dict
+        description: The network rules in pg_hba.conf. The default is one rule for postgresql_allow_subnet.
+        options:
+          type:
+            type: str
+            default: host
+            description: Type of the connection.
+          database:
+            type: str
+            default: all
+            description: Database the rule is for.
+          user:
+            type: str
+            default: all
+            description: User the rule is for.
+          address:
+            type: str
+            description: Network, address, host name or keyword the rule is for.
+          method:
+            type: str
+            description: Method for the login. The default is postgresql_auth_method.
+      postgresql_firewall_enabled:
+        type: bool
+        default: true
+        description: Open the port in ufw or firewalld.
+      postgresql_firewall_subnets:
+        type: list
+        elements: str
+        description: Networks the firewall lets through. The default is every address in postgresql_hba_entries.
+      postgresql_root_password:
+        type: str
+        no_log: true
+        description: Password of the postgres superuser. A placeholder is refused.
+      postgresql_databases:
+        type: list
+        elements: dict
+        default: []
+        description: The databases to create, with their users and extensions.
+        options:
+          name:
+            type: str
+            required: true
+            description: Name of the database.
+          users:
+            type: list
+            elements: dict
+            required: true
+            description: One or more users of the database.
+            options:
+              user:
+                type: str
+                required: true
+                description: Name of the user.
+              password:
+                type: str
+                required: true
+                no_log: true
+                description: Password of the user.
+          plugins:
+            type: list
+            elements: str
+            description: Extensions to install in the database.
+          owner:
+            type: str
+            description: Owner of the database.
+          encoding:
+            type: str
+            description: Encoding of the database. The default is postgresql_database_encoding.
+          lc_collate:
+            type: str
+            description: Sort order of the database.
+          lc_ctype:
+            type: str
+            description: Character classes of the database.
+      postgresql_database_encoding:
+        type: str
+        default: UTF-8
+        description: Encoding of new databases.
+      postgresql_database_private:
+        type: bool
+        default: true
+        description: Only a database's own users may connect to it.
+      postgresql_no_log:
+        type: bool
+        default: true
+        description: Hide the tasks that handle passwords from the output.
+      postgresql_backup_enabled:
+        type: bool
+        default: true
+        description: Schedule a pg_dump of every database. When false, the scheduled jobs are removed.
+      postgresql_backup_dir:
+        type: path
+        default: /backup
+        description: Directory of the dumps.
+      postgresql_backup_minute:
+        type: str
+        default: "0"
+        description: Minute of the backups, as in cron.
+      postgresql_backup_hour:
+        type: str
+        default: "2"
+        description: Hour of the backups, as in cron.
+      postgresql_backup_day:
+        type: str
+        default: "*"
+        description: Day of the month of the backups, as in cron.
+      postgresql_backup_month:
+        type: str
+        default: "*"
+        description: Month of the backups, as in cron.
+      postgresql_backup_weekday:
+        type: str
+        default: "0"
+        description: Day of the week of the backups, as in cron.
+      postgresql_backup_max_count:
+        type: int
+        default: 30
+        description: Number of dumps to keep per database. 0 keeps every dump.
+      postgresql_major_upgrade_enabled:
+        type: bool
+        default: false
+        description: Allow the major upgrade in this run.
+      postgresql_major_upgrade_cleanup_enabled:
+        type: bool
+        default: false
+        description: Allow the removal of the old cluster in this run.
+      postgresql_major_upgrade_mode:
+        type: str
+        default: copy
+        choices: [copy, link]
+        description: Copy keeps the old cluster usable and needs room. Link is faster and gives up the way back.
+      postgresql_major_upgrade_backup_before:
+        type: bool
+        default: true
+        description: Dump the whole server before a major upgrade.
+      postgresql_major_upgrade_backup_dir:
+        type: path
+        description: Directory of that dump. The default is postgresql_backup_dir.
+      postgresql_major_upgrade_extra_arguments:
+        type: list
+        default: []
+        elements: str
+        description: Other arguments for pg_upgrade.
+      postgresql_major_upgrade_discard_target:
+        type: bool
+        default: false
+        description: Remove a cluster of the new version that an interrupted upgrade left behind.
+      postgresql_validate_retries:
+        type: int
+        default: 12
+        description: How often to ask whether the server answers after a restart.
+      postgresql_validate_delay:
+        type: int
+        default: 5
+        description: Seconds between those attempts.
+  server:
+    short_description: Install or update PostgreSQL and configure the server
+    options: *options
+  databases:
+    short_description: Create databases, users and extensions, and schedule backups
+    options: *options
+  upgrade-major:
+    short_description: Move the data to a new major version
+    options: *options
+  upgrade-major-cleanup:
+    short_description: Remove the old cluster after a major upgrade
+    options: *options

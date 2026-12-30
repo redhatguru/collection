@@ -49,4 +49,4 @@
     group: postgres
     mode: "0640"
   become: true
-  notify: "ALL | Restart PostgreSQL so the running server matches its packages and configuration"
+  notify: "ALL | Reload PostgreSQL so it uses the current pg_hba.conf"

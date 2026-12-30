@@ -47,6 +47,7 @@
     quiet: true
 
 - name: "ALL | Ask the old server how its cluster was created"
+  # No module is certain to work here: this uses the client of the old server, which always fits it.
   ansible.builtin.command:
     argv:
       - "{{ postgresql_major_upgrade_old_bin_dir }}/psql"
@@ -80,6 +81,7 @@
     postgresql_major_upgrade_old_ctype: "{{ postgresql_major_upgrade_old_cluster.stdout.split('|')[3] }}"
 
 - name: "ALL | Measure the old cluster and the space next to it"
+  # No module gives the size of a directory with everything in it.
   ansible.builtin.command:
     argv: "{{ item }}"
   become: true

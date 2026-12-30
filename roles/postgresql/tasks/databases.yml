@@ -1,5 +1,5 @@
 ---
-# Entry point for playbooks/postgresql-databases.yml.
+# Entry point for examples/postgresql/postgresql-databases.yml.
 #
 # Users first, because a database can name one as its owner, and grants after
 # the database they apply to.
@@ -26,6 +26,11 @@
 - name: "ALL | Ensure the databases are backed up"
   ansible.builtin.import_tasks: backup.yml
   when: postgresql_backup_enabled | bool
+  tags: backup
+
+- name: "ALL | Ensure no backups are scheduled when they are switched off"
+  ansible.builtin.import_tasks: backup-disabled.yml
+  when: not postgresql_backup_enabled | bool
   tags: backup
 
 - name: "ALL | Print the database report"

@@ -2,7 +2,7 @@
 # Creates the databases in postgresql_databases, with their users and the
 # extensions they ask for, on hosts where PostgreSQL is already installed:
 #
-#   ansible-playbook -i inventories/lab-postgresql/hosts.yml playbooks/postgresql-databases.yml
+#   ansible-playbook -i examples/postgresql/inventory/hosts.yml examples/postgresql/postgresql-databases.yml
 #
 #   postgresql_databases:
 #     - name: awx
@@ -15,7 +15,7 @@
 #           password: "{{ vault_management_password }}"
 #
 # Variables come from inventory, see
-# inventories/lab-postgresql/group_vars/postgresql.yml. become is set per task
+# examples/postgresql/inventory/group_vars/postgresql.yml. become is set per task
 # inside the role.
 - name: Create the PostgreSQL databases, users and extensions
   hosts: postgresql

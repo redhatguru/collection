@@ -1,0 +1,62 @@
+---
+- name: "ALL | Try an upgrade that cannot succeed"
+  block:
+    # With the extension of both major versions, of which the old one has to survive.
+    - name: "ALL | Ask for the upgrade"
+      ansible.builtin.include_role:
+        name: postgresql
+        tasks_from: upgrade-major.yml
+      vars:
+        postgresql_version: "18"
+        postgresql_major_upgrade_enabled: true
+        postgresql_major_upgrade_extra_arguments: "{{ postgresql_test_failure.arguments }}"
+        postgresql_extra_packages: "{{ postgresql_test_both + postgresql_test_failure.packages }}"
+        postgresql_test_names: "{{ ['pgvector_17', 'pgvector_18'] if ansible_facts['os_family'] == 'RedHat'
+                                   else ['postgresql-17-pgvector', 'postgresql-18-pgvector'] }}"
+        postgresql_test_both:
+          - name: "{{ postgresql_test_names[0] }}"
+            version: "{{ postgresql_test_pgvector_version }}"
+          - name: "{{ postgresql_test_names[1] }}"
+            version: "{{ postgresql_test_pgvector_version }}"
+
+    - name: "ALL | Record that the upgrade went through"
+      ansible.builtin.set_fact:
+        postgresql_test_upgrade_failed: false
+  rescue:
+    - name: "ALL | Record that the upgrade failed"
+      ansible.builtin.set_fact:
+        postgresql_test_upgrade_failed: true
+
+# The distance needs the library of the extension, and not only the data.
+- name: "ALL | Read the row from whichever server answers"
+  community.postgresql.postgresql_query:
+    login_db: molecule_shop
+    login_port: 5433
+    query: >-
+      SELECT current_setting('server_version_num') AS version, name,
+      (embedding <-> '[1,2,3]') AS distance FROM survivor
+  become: true
+  become_user: postgres
+  register: postgresql_test_after_failure
+  retries: 12
+  delay: 5
+  until: postgresql_test_after_failure is not failed
+
+- name: "ALL | Collect the packages the failed upgrade left behind"
+  ansible.builtin.package_facts:
+    manager: "{{ 'rpm' if ansible_facts['os_family'] == 'RedHat' else 'apt' }}"
+
+- name: "ALL | Assert the failed upgrade left the old server running with its data"
+  ansible.builtin.assert:
+    that:
+      - postgresql_test_upgrade_failed
+      - ansible_facts['packages'].keys() | select('match', '^(postgresql-?18|pgvector_18)') | list | length == 0
+      - postgresql_test_after_failure.query_result[0].version is match('^17')
+      - postgresql_test_after_failure.query_result[0].name == 'still here'
+      - postgresql_test_after_failure.query_result[0].distance | float == 0
+    fail_msg: "{{ postgresql_test_after_failure.query_result | to_json }}"
+
+- name: "ALL | Run the normal checks for the old major version, which must still pass"
+  ansible.builtin.include_role:
+    name: postgresql
+    tasks_from: preflight.yml

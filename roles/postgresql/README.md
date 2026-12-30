@@ -8,14 +8,14 @@ are separate entry points, each with a playbook of its own:
 
 | Playbook | Does |
 | --- | --- |
-| [`playbooks/postgresql-install.yml`](../../playbooks/postgresql-install.yml) | Installs or updates PostgreSQL and configures the server |
-| [`playbooks/postgresql-databases.yml`](../../playbooks/postgresql-databases.yml) | Creates databases, users and extensions, and schedules backups |
-| [`playbooks/postgresql.yml`](../../playbooks/postgresql.yml) | Both, in that order |
-| [`playbooks/postgresql-major-upgrade.yml`](../../playbooks/postgresql-major-upgrade.yml) | Moves a cluster to a new major version |
-| [`playbooks/postgresql-major-upgrade-cleanup.yml`](../../playbooks/postgresql-major-upgrade-cleanup.yml) | Removes the old cluster after that |
+| [`examples/postgresql/postgresql-install.yml`](../../examples/postgresql/postgresql-install.yml) | Installs or updates PostgreSQL and configures the server |
+| [`examples/postgresql/postgresql-databases.yml`](../../examples/postgresql/postgresql-databases.yml) | Creates databases, users and extensions, and schedules backups |
+| [`examples/postgresql/postgresql.yml`](../../examples/postgresql/postgresql.yml) | Both, in that order |
+| [`examples/postgresql/postgresql-major-upgrade.yml`](../../examples/postgresql/postgresql-major-upgrade.yml) | Moves a cluster to a new major version |
+| [`examples/postgresql/postgresql-major-upgrade-cleanup.yml`](../../examples/postgresql/postgresql-major-upgrade-cleanup.yml) | Removes the old cluster after that |
 
-All three run against the `postgresql` group and take their variables from
-inventory. [`inventories/lab-postgresql`](../../inventories/lab-postgresql) is a
+All five run against the `postgresql` group and take their variables from
+inventory. [`examples/postgresql/inventory`](../../examples/postgresql/inventory) is a
 worked example.
 
 Requirements
@@ -42,7 +42,7 @@ update on the host, including the [`patching`](../patching) role, leaves them
 alone.
 
 To update, raise `postgresql_package_version` and run
-`playbooks/postgresql-install.yml`. It replaces the packages, restarts
+`examples/postgresql/postgresql-install.yml`. It replaces the packages, restarts
 PostgreSQL and checks that the running server reports the new release. Hosts are
 updated one at a time, and a failed update leaves the hold in place.
 
@@ -62,8 +62,8 @@ Major version upgrades
 ----------------------
 
 ```shell
-ansible-playbook -i inventories/lab-postgresql/hosts.yml \
-  playbooks/postgresql-major-upgrade.yml \
+ansible-playbook -i examples/postgresql/inventory/hosts.yml \
+  examples/postgresql/postgresql-major-upgrade.yml \
   -e postgresql_version=18 -e postgresql_major_upgrade_enabled=true
 ```
 
@@ -85,23 +85,31 @@ a second copy of the data, then:
 Users, passwords, databases and extensions all come along.
 
 - **Extensions with a package of their own** need the new major's package in
-  `postgresql_extra_packages`, for example `postgresql-18-pgvector`. Without it,
-  `pg_upgrade --check` stops the upgrade and the old server is started again.
+  `postgresql_extra_packages`, for example `postgresql-18-pgvector` with its
+  version. Without it, `pg_upgrade --check` stops the upgrade and the old server is
+  started again. The packages for the old major may stay in the list.
 - **Afterwards**, set the new `postgresql_version` in inventory and pin
   `postgresql_package_version` to a release of it. Running the normal playbooks
   with the old version is refused.
-- **A rerun** of the playbook on an upgraded host does nothing.
+- **A rerun** of the playbook on an upgraded host does nothing, unless the earlier
+  run stopped halfway.
+- **A dry run** (`--check`) does the checks and then stops.
 
 ### If it fails
 
 Up to and including `pg_upgrade` in `copy` mode, a failure removes the new cluster
-and its packages, and starts the old server again with its data untouched. Fix what it reports and
-run the playbook again.
+and its packages, and starts the old server again with its data untouched. That
+includes a package that cannot be installed. Packages that were there before the
+upgrade stay. Fix what it reports and run the playbook again.
 
 In `link` mode the old cluster is lost once `pg_upgrade` starts linking. A failure
 after that point means restoring the dump, which is why `copy` is the default.
 
-If the run itself is interrupted, the old server may be left stopped and a new
+If the run stops after `pg_upgrade`, for example because the connection is lost,
+run the playbook again: it does the rest of the work. It refuses when the old server
+is running again, because only you can tell which server has the data to keep.
+
+If the run is interrupted before that, the old server may be left stopped and a new
 cluster may be left behind. Check that cluster, then rerun with
 `-e postgresql_major_upgrade_discard_target=true`, which removes it. The role
 never removes one it did not just create without that being set.
@@ -126,13 +134,14 @@ sudo systemctl enable --now postgresql-17
 ### Cleaning up
 
 ```shell
-ansible-playbook -i inventories/lab-postgresql/hosts.yml \
-  playbooks/postgresql-major-upgrade-cleanup.yml \
+ansible-playbook -i examples/postgresql/inventory/hosts.yml \
+  examples/postgresql/postgresql-major-upgrade-cleanup.yml \
   -e postgresql_version=18 -e postgresql_major_upgrade_cleanup_enabled=true
 ```
 
 This removes the old cluster and its packages, after checking the upgrade finished
-and the new server answers. **After this the only way back is the dump.** It stays
+and the new server answers. A host that a release of this collection before 4.0.0
+upgraded is refused until the upgrade playbook has run once more. **After this the only way back is the dump.** It stays
 where it was written, so remove that yourself when you no longer need it.
 
 Databases, users and extensions
@@ -171,12 +180,8 @@ postgresql_databases:
   refuses it otherwise.
 - **Extensions with a package of their own.** The contrib extensions (`pg_trgm`,
   `btree_gist`, `pg_stat_statements`, ...) are always there. Anything else also
-  needs its package in `postgresql_extra_packages`, for example
-  `postgresql-17-pgvector` on Ubuntu or `pgvector_17` on Rocky Linux, and that
-  list belongs to the install playbook. The repository builds an extension against
-  one minor release, usually the newest. If that is not the release your server is
-  held at, the run stops instead of moving the server: raise
-  `postgresql_package_version`, or name an older build of the extension. An
+  needs its package in `postgresql_extra_packages`, and that list belongs to the
+  install playbook. See [Packages for extensions](#packages-for-extensions). An
   extension that has to be preloaded also needs `shared_preload_libraries` in
   `postgresql_settings`.
 - **Nothing is removed.** A database or user taken out of the list stays on the
@@ -184,6 +189,62 @@ postgresql_databases:
 
 The role also refuses placeholder and empty passwords, for these and for
 `postgresql_root_password`.
+
+### Packages for extensions
+
+Every entry has a name and a version, so that all hosts get the same one:
+
+```yaml
+postgresql_extra_packages:
+  - name: postgresql-17-pgvector   # pgvector_17 on Rocky Linux
+    version: "0.8.7"
+```
+
+- Write the version without the package revision, and between quotes. To get exactly
+  one build, write it with the revision: `"0.8.7-2.pgdg24.04+1"`.
+- `apt-cache madison postgresql-17-pgvector` or
+  `dnf --showduplicates list pgvector_17` shows which versions there are. The apt
+  repository only keeps the last few.
+- To update, raise the version and run the install playbook. Then run
+  `ALTER EXTENSION ... UPDATE` in each database that uses it.
+- The repository builds an extension against one minor release, usually the newest.
+  If that is not the release your server is held at, the run stops instead of moving
+  the server: raise `postgresql_package_version`, or choose an older version.
+
+### Backups
+
+Each database has a cron job that runs `/usr/local/bin/postgresql-backup` as the
+`postgres` user. It writes `<database>_<date and time>.sql.gz` in
+`postgresql_backup_dir`.
+
+```yaml
+postgresql_backup_max_count: 10   # The default is 30, and 0 keeps every dump
+```
+
+- The number is per database. With the weekly default schedule, 10 dumps go back ten
+  weeks.
+- The oldest dump goes only after a new one has succeeded. When `pg_dump` fails, the
+  existing dumps stay and no incomplete file is left behind.
+- `postgresql_backup_enabled: false` removes the jobs, and leaves the dumps.
+- `postgresql_backup_keep_days` no longer exists. The role stops when it is still set.
+
+### Network access
+
+`postgresql_allow_subnet` lets one network in. For more, list them:
+
+```yaml
+postgresql_hba_entries:
+  - address: 10.0.0.0/24
+  - type: hostssl
+    database: awx
+    user: awx_test
+    address: "2001:db8::/64"
+```
+
+The firewall opens the port for the same addresses. Set
+`postgresql_firewall_subnets` yourself for a stricter firewall, or when an entry has a
+host name or a keyword such as `samenet`. A network that you remove from the list
+stays in the firewall. PostgreSQL reads a change in these rules without a restart.
 
 Role Variables
 --------------
@@ -195,9 +256,13 @@ Every variable, with what it is for, is in [`defaults/main.yml`](defaults/main.y
 | `postgresql_version` | `"17"` | Major version |
 | `postgresql_package_version` | `""` | Minor release to pin, e.g. `"17.10"`. Empty installs the newest and leaves an installed host alone |
 | `postgresql_package_hold` | `true` | Hold the packages at their installed release |
-| `postgresql_extra_packages` | `[]` | Packages extensions need |
-| `postgresql_apt_repository_url`, `_key_url`, `_suite`, `_components` | PGDG | The apt repository, or a mirror |
-| `postgresql_yum_repository_url`, `_key_url` | PGDG | The yum repository, or a mirror |
+| `postgresql_extra_packages` | `[]` | Packages extensions need, each with `name` and `version` |
+| `postgresql_apt_repository_url` | PGDG | The apt repository, or a mirror |
+| `postgresql_apt_repository_key_url` | PGDG | Its signing key |
+| `postgresql_apt_repository_suite` | `<release>-pgdg` | Its suite |
+| `postgresql_apt_repository_components` | `main` | Its components |
+| `postgresql_yum_repository_url` | PGDG | The yum repository, or a mirror |
+| `postgresql_yum_repository_key_url` | PGDG | Its signing key |
 | `postgresql_conf_dir`, `postgresql_hba`, `postgresql_conf`, `postgresql_bin_dir` | per OS family | Paths |
 | `postgresql_port` | `5432` | Port the server listens on |
 | `postgresql_listen_addresses` | `"*"` | Addresses the server listens on |
@@ -207,15 +272,17 @@ Every variable, with what it is for, is in [`defaults/main.yml`](defaults/main.y
 | `postgresql_allow_subnet` | `127.0.0.1/32` | Network allowed to log in, in `pg_hba.conf` and the firewall |
 | `postgresql_hba_entries` | one rule for `postgresql_allow_subnet` | The network rules in `pg_hba.conf` |
 | `postgresql_firewall_enabled` | `true` | Open the port in `ufw` or `firewalld` |
+| `postgresql_firewall_subnets` | the addresses in `postgresql_hba_entries` | Networks the firewall lets through |
 | `postgresql_root_password` | placeholder | Password of the `postgres` superuser. Has to be set |
 | `postgresql_databases` | `[]` | See above |
 | `postgresql_database_encoding` | `UTF-8` | Encoding of new databases |
 | `postgresql_database_private` | `true` | Only a database's own users may connect to it |
 | `postgresql_no_log` | `true` | Hide tasks that handle passwords. Switching it off prints them |
-| `postgresql_backup_enabled` | `true` | Schedule a `pg_dump` per database |
+| `postgresql_backup_enabled` | `true` | Schedule a `pg_dump` per database, or remove the jobs |
 | `postgresql_backup_dir` | `/backup` | Where the dumps go |
-| `postgresql_backup_minute`, `_hour`, `_day`, `_month`, `_weekday` | Sunday 02:00 | Cron schedule |
-| `postgresql_backup_keep_days` | `30` | Days a dump is kept. `0` keeps them all |
+| `postgresql_backup_minute`, `postgresql_backup_hour` | `0`, `2` | Time of the backups |
+| `postgresql_backup_day`, `postgresql_backup_month`, `postgresql_backup_weekday` | `*`, `*`, `0` | Days of the backups, on Sunday by default |
+| `postgresql_backup_max_count` | `30` | Dumps to keep per database. `0` keeps them all |
 | `postgresql_major_upgrade_enabled`, `postgresql_major_upgrade_cleanup_enabled` | `false` | Guards on the major upgrade and on removing the old cluster |
 | `postgresql_major_upgrade_mode` | `copy` | `copy` keeps the way back and needs room. `link` is fast and gives it up |
 | `postgresql_major_upgrade_backup_before` | `true` | `pg_dumpall` before anything is touched |
@@ -259,16 +326,21 @@ newest, reboots and then checks:
   another database and a wrong password are refused;
 - owner, encoding and extensions per database, including one with a package of
   its own;
-- a backup job that writes a real dump when run the way cron runs it;
+- a backup job that writes a real dump when run the way cron runs it, keeps the
+  number of dumps asked for, and leaves the others alone when it fails;
+- a new network in `pg_hba.conf` and the firewall, without a restart;
 - refusal of a downgrade, a major upgrade, a placeholder password and a user with
   two passwords.
 
 A second scenario, `major-upgrade`, on the same platforms, builds PostgreSQL 17 with
 data in it, and then:
 
-- makes an upgrade fail, and checks the old server is back with its data;
+- makes an upgrade fail, on a missing package and in `pg_upgrade`, and checks the old
+  server is back with its data and its extensions;
 - upgrades to 18, and checks the data, logins, extensions, settings and hold,
   also after a reboot, with the old server stopped;
+- finishes an upgrade that stopped after `pg_upgrade`, and refuses to when the old
+  server is in use;
 - proves the normal playbooks and a second upgrade run change nothing;
 - refuses an upgrade without the guard, a move back down and a cleanup without
   the guard;

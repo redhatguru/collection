@@ -1,5 +1,5 @@
 ---
-# Entry point for playbooks/postgresql-major-upgrade.yml: moves the data of the
+# Entry point for examples/postgresql/postgresql-major-upgrade.yml: moves the data of the
 # installed major version into the one in postgresql_version, with pg_upgrade.
 #
 # Never reachable from a normal run. The old cluster and its packages stay until
@@ -20,6 +20,12 @@
 - name: "ALL | Ensure the postgres superuser password is a real one"
   ansible.builtin.import_tasks: preflight-password.yml
 
+- name: "ALL | Ensure the packages are written the way the role reads them"
+  ansible.builtin.import_tasks: preflight-packages.yml
+
+- name: "ALL | Ensure the backup settings are valid"
+  ansible.builtin.import_tasks: preflight-backup.yml
+
 - name: "RHEL | Collect the versions of the packages installed on this host"
   ansible.builtin.package_facts:
     manager: rpm
@@ -36,18 +42,30 @@
   become: true
   register: postgresql_major_upgrade_marker_state
 
+- name: "ALL | Check whether the work after pg_upgrade was finished"
+  ansible.builtin.stat:
+    path: "{{ postgresql_major_upgrade_finished_marker }}"
+  become: true
+  register: postgresql_major_upgrade_finished_state
+
 - name: "ALL | Determine whether this host still has to be upgraded"
   ansible.builtin.set_fact:
     postgresql_major_upgrade_needed: >-
       {{ postgresql_other_major_versions | length > 0 and not postgresql_major_upgrade_marker_state.stat.exists }}
+    postgresql_major_upgrade_interrupted: >-
+      {{ postgresql_other_major_versions | length == 1
+         and postgresql_major_upgrade_marker_state.stat.exists
+         and not postgresql_major_upgrade_finished_state.stat.exists }}
 
 - name: "ALL | Report that this host has nothing to upgrade"
   ansible.builtin.debug:
     msg: >-
       {{ inventory_hostname }} already runs PostgreSQL {{ postgresql_version }}.
-      {{ 'The old packages and data are still there: playbooks/postgresql-major-upgrade-cleanup.yml removes them.'
+      {{ 'The old packages and data are still there: examples/postgresql/postgresql-major-upgrade-cleanup.yml removes them.'
          if postgresql_other_major_versions | length > 0 else '' }}
-  when: not postgresql_major_upgrade_needed | bool
+  when:
+    - not postgresql_major_upgrade_needed | bool
+    - not postgresql_major_upgrade_interrupted | bool
 
 - name: "ALL | Verify this host can take the upgrade"
   ansible.builtin.import_tasks: upgrade-major-preflight.yml
@@ -55,4 +73,22 @@
 
 - name: "ALL | Upgrade the cluster to the requested major version"
   ansible.builtin.import_tasks: upgrade-major-run.yml
-  when: postgresql_major_upgrade_needed | bool
+  when:
+    - postgresql_major_upgrade_needed | bool
+    - not ansible_check_mode
+
+- name: "ALL | Record the major version an interrupted upgrade came from"
+  ansible.builtin.set_fact:
+    postgresql_major_upgrade_old_major: "{{ postgresql_other_major_versions | first }}"
+  when: postgresql_major_upgrade_interrupted | bool
+
+- name: "ALL | Finish the upgrade, also when an earlier run stopped halfway"
+  ansible.builtin.import_tasks: upgrade-major-finish.yml
+  when:
+    - postgresql_major_upgrade_needed | bool or postgresql_major_upgrade_interrupted | bool
+    - not ansible_check_mode
+
+- name: "ALL | Report that the dry run ends here"
+  ansible.builtin.debug:
+    msg: The checks passed. A dry run cannot show the upgrade itself, so it ends here.
+  when: ansible_check_mode

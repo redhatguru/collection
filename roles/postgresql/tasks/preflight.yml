@@ -14,6 +14,9 @@
 - name: "ALL | Ensure the postgres superuser password is a real one"
   ansible.builtin.import_tasks: preflight-password.yml
 
+- name: "ALL | Ensure the packages are written the way the role reads them"
+  ansible.builtin.import_tasks: preflight-packages.yml
+
 - name: "ALL | Ensure the pinned release belongs to the requested major version"
   ansible.builtin.assert:
     that:
@@ -53,7 +56,7 @@
       {{ inventory_hostname }} has {{ postgresql_other_majors | join(', ') }}
       installed and postgresql_version asks for {{ postgresql_version }}. Moving
       data between major versions is what
-      playbooks/postgresql-major-upgrade.yml is for. Otherwise, set
+      examples/postgresql/postgresql-major-upgrade.yml is for. Otherwise, set
       postgresql_version back to the version in use.
     quiet: true
   vars:

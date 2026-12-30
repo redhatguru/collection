@@ -1,0 +1,14 @@
+---
+- name: "ALL | Look up the scheduled backups"
+  ansible.builtin.find:
+    paths: /etc/cron.d
+    patterns: "{{ postgresql_backup_cron_prefix }}*"
+  become: true
+  register: postgresql_backup_jobs
+
+- name: "ALL | Ensure no backups are scheduled"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  become: true
+  loop: "{{ postgresql_backup_jobs.files | map(attribute='path') | list }}"

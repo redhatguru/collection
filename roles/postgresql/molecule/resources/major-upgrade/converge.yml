@@ -4,6 +4,14 @@
   gather_facts: true
 
   tasks:
+    - name: "ALL | Ensure the PostgreSQL package repository is available"
+      ansible.builtin.include_role:
+        name: postgresql
+        tasks_from: "repository-{{ ansible_facts['os_family'] }}.yml"
+
+    - name: "ALL | Work out which releases this test run uses"
+      ansible.builtin.include_tasks: ../tasks/discover-releases.yml
+
     - name: "ALL | Ensure PostgreSQL 17 is installed with its databases"
       ansible.builtin.include_role:
         name: postgresql

@@ -184,3 +184,29 @@ releases:
         - pxeboot - Add a variable that ends in _file for each of these and for Kaspersky Rescue Disk, to copy an ISO file from the Ansible controller.
         - pxeboot - Add the submenu Custom for your own menu entries. The role creates its file once and never changes it.
         - pxeboot - Stop when an enabled image has no version, or no file and no download with a checksum.
+  4.0.0:
+    release_date: '2026-12-30'
+    changes:
+      release_summary: >-
+        The postgresql role finishes an interrupted major upgrade, cleans up after a failed one, and keeps a number of
+        backups instead of a number of days.
+      breaking_changes:
+        - postgresql - postgresql_backup_max_count replaces postgresql_backup_keep_days. It is the number of dumps to keep per database, 30 by default, and 0 keeps every dump. The role stops when the old variable is still set.
+        - postgresql - Every entry in postgresql_extra_packages needs a name and a version. A list of only names is refused.
+        - postgresql - The firewall opens the port for every address in postgresql_hba_entries, not only for postgresql_allow_subnet. Set postgresql_firewall_subnets to keep it stricter. It has to be set when an entry has a host name or a keyword.
+        - postgresql - The cleanup after a major upgrade refuses a host that an older release of the role upgraded. Run the upgrade playbook once more first, which finishes it.
+      minor_changes:
+        - postgresql - Add postgresql_firewall_subnets, and accept IPv6 networks on the RedHat family.
+        - postgresql - Reload PostgreSQL after a change in pg_hba.conf instead of restarting it, and stop when it cannot read a rule.
+        - postgresql - Specify every variable in meta/argument_specs.yml.
+        - postgresql - Explain what is wrong when postgresql_package_version has no quotes, and accept postgresql_version without them.
+      bugfixes:
+        - postgresql - Remove the new packages when one of them cannot be installed during a major upgrade, so that the host can be used and upgraded again.
+        - postgresql - Keep the extension packages of the old major version when a major upgrade fails.
+        - postgresql - Finish a major upgrade that stopped after pg_upgrade, instead of reporting that there is nothing to do.
+        - postgresql - Remove old backups only after a new one has succeeded, and leave no incomplete dump behind.
+        - postgresql - Do not count the backups of another database whose name starts the same.
+        - postgresql - Remove the scheduled backups when postgresql_backup_enabled is false.
+        - postgresql - Schedule the backup of a database with a dot in its name under a file name that cron on Debian reads.
+        - postgresql - Let a dry run succeed when it changes the release or the port, and on a host without PostgreSQL.
+        - postgresql - Refer to the example playbooks and inventory where they are.

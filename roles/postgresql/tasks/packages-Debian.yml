@@ -22,7 +22,7 @@
 # from moving the server past the one that was asked for.
 - name: "DEBIAN | Ensure the packages extensions need are installed"
   ansible.builtin.apt:
-    name: "{{ postgresql_extra_packages }}"
+    name: "{{ postgresql_extra_package_specs }}"
     state: present
   become: true
   when: postgresql_extra_packages | length > 0

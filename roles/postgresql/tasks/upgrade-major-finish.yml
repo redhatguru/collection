@@ -1,0 +1,135 @@
+---
+# Everything after pg_upgrade. Runs right after it, and again when an earlier run
+# stopped somewhere in here, so each task has to be safe to repeat.
+
+- name: "ALL | Look up whether the old server runs"
+  ansible.builtin.service_facts:
+  become: true
+
+# Someone went back to it, or the host restarted before the next tasks. Only a
+# person can tell which of the two servers has the data to keep.
+- name: "ALL | Ensure the old server is not in use"
+  ansible.builtin.assert:
+    that:
+      - postgresql_major_upgrade_old_state != 'running'
+    fail_msg: >-
+      PostgreSQL {{ postgresql_major_upgrade_old_major }} is running on
+      {{ inventory_hostname }}, while its data was already moved to
+      PostgreSQL {{ postgresql_version }}. If you went back to the old server on
+      purpose, there is nothing to run here. If the upgrade was interrupted, check
+      that nothing was written to the old server since, stop
+      {{ postgresql_major_upgrade_old_service }} and run this again.
+    quiet: true
+  vars:
+    postgresql_major_upgrade_old_state: >-
+      {{ (ansible_facts['services'][postgresql_major_upgrade_old_service ~ '.service'] | default({})).state | default('') }}
+
+# It would otherwise come back at the next reboot, on the same port as the new one.
+- name: "DEBIAN | Ensure the old cluster is not started at boot"
+  ansible.builtin.copy:
+    dest: "/etc/postgresql/{{ postgresql_major_upgrade_old_major }}/main/start.conf"
+    content: "manual\n"
+    owner: postgres
+    group: postgres
+    mode: "0644"
+  become: true
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: "RHEL | Ensure the old server is not started at boot"
+  ansible.builtin.systemd_service:
+    name: "{{ postgresql_major_upgrade_old_service }}"
+    enabled: false
+  become: true
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: "ALL | Ensure the new server is enabled and running"
+  ansible.builtin.systemd_service:
+    name: "{{ postgresql_cluster_service_name }}"
+    state: started
+    enabled: true
+    daemon_reload: true
+  become: true
+
+- name: "ALL | Apply any pending restart before using the new server"
+  ansible.builtin.meta: flush_handlers
+
+- name: "ALL | Verify the new server is running the release that is installed"
+  ansible.builtin.import_tasks: validate.yml
+
+- name: "ALL | Ensure the postgres superuser has the configured password"
+  community.postgresql.postgresql_user:
+    name: postgres
+    password: "{{ postgresql_root_password }}"
+    login_port: "{{ postgresql_port | int }}"
+  become: true
+  become_user: postgres
+  no_log: "{{ postgresql_no_log | bool }}"
+
+# pg_upgrade writes this when an extension has a newer version in the new major.
+- name: "ALL | Check whether pg_upgrade left extensions to update"
+  ansible.builtin.stat:
+    path: "{{ postgresql_major_upgrade_work_dir }}/update_extensions.sql"
+  become: true
+  register: postgresql_major_upgrade_extensions
+
+- name: "ALL | Update the extensions pg_upgrade found"
+  # No module runs this for every database: the script of pg_upgrade connects to each of them.
+  ansible.builtin.command:
+    argv:
+      - "{{ postgresql_bin_dir }}/psql"
+      - --port={{ postgresql_port }}
+      - --dbname=postgres
+      - --set=ON_ERROR_STOP=1
+      - "--file={{ postgresql_major_upgrade_work_dir }}/update_extensions.sql"
+  become: true
+  become_user: postgres
+  changed_when: true
+  when: postgresql_major_upgrade_extensions.stat.exists
+
+# pg_upgrade does not bring all of the planner's statistics along, so until this
+# has run the first queries on the new server can be very slow.
+- name: "ALL | Rebuild the planner statistics"
+  # No module rebuilds the statistics of every database, in stages.
+  ansible.builtin.command:
+    argv:
+      - "{{ postgresql_bin_dir }}/vacuumdb"
+      - --port={{ postgresql_port }}
+      - --all
+      - --analyze-in-stages
+  become: true
+  become_user: postgres
+  changed_when: true
+
+# The jobs name the old major's pg_dump, which refuses a newer server and is gone
+# after the cleanup. Nothing would report that until someone needed a backup.
+- name: "ALL | Ensure the scheduled backups use the new major version's pg_dump"
+  ansible.builtin.import_tasks: backup.yml
+  when:
+    - postgresql_backup_enabled | bool
+    - postgresql_databases | length > 0
+
+- name: "ALL | Ensure pg_upgrade's leftover scripts are gone"
+  ansible.builtin.file:
+    path: "{{ postgresql_major_upgrade_work_dir }}/{{ item }}"
+    state: absent
+  become: true
+  loop:
+    - update_extensions.sql
+    - delete_old_cluster.sh
+
+- name: "ALL | Record that the upgrade is finished"
+  ansible.builtin.copy:
+    dest: "{{ postgresql_major_upgrade_finished_marker }}"
+    content: "Finished\n"
+    owner: postgres
+    group: postgres
+    mode: "0600"
+  become: true
+
+- name: "ALL | Report the completed upgrade"
+  ansible.builtin.debug:
+    msg:
+      - "Upgraded            : PostgreSQL {{ postgresql_major_upgrade_old_major }} -> {{ postgresql_installed_version }}"
+      - "Old cluster         : {{ postgresql_major_upgrade_old_data_dir }}, stopped"
+      - "Way back            : see 'Going back' in roles/postgresql/README.md"
+      - "When you are sure   : examples/postgresql/postgresql-major-upgrade-cleanup.yml removes the old cluster for good"

@@ -16,6 +16,9 @@
       ansible.builtin.reboot:
       become: true
 
+    - name: "ALL | Work out which releases this test run uses"
+      ansible.builtin.include_tasks: ../tasks/discover-releases.yml
+
     - name: "ALL | Read the release and the row"
       ansible.builtin.command:
         argv:
@@ -106,19 +109,23 @@
           - -c
           - >-
             {{ (postgresql_test_cron.content | b64decode).splitlines()
-               | select('search', 'pg_dump') | first
+               | select('search', 'postgresql-backup ') | first
                | regex_replace('^.*postgres ', '') | replace('\%', '%') }}
       become: true
       become_user: postgres
       register: postgresql_test_backup
       changed_when: true
 
-    - name: "ALL | Assert the backup job uses the new pg_dump"
+    - name: "ALL | Read the script it runs"
+      ansible.builtin.slurp:
+        src: /usr/local/bin/postgresql-backup
+      register: postgresql_test_script
+
+    - name: "ALL | Assert the backups use the new pg_dump"
       ansible.builtin.assert:
         that:
-          - "'/18/' in postgresql_test_cron.content | b64decode or 'pgsql-18' in postgresql_test_cron.content | b64decode"
-          - "'/17/' not in postgresql_test_cron.content | b64decode"
-          - "'pgsql-17' not in postgresql_test_cron.content | b64decode"
+          - postgresql_test_script.content | b64decode is search('(/18/|pgsql-18)')
+          - postgresql_test_script.content | b64decode is not search('(/17/|pgsql-17)')
 
     - name: "ALL | Run the normal install again on the upgraded host"
       ansible.builtin.include_role:
@@ -260,7 +267,7 @@
           - -c
           - >-
             {{ (postgresql_test_cron.content | b64decode).splitlines()
-               | select('search', 'pg_dump') | first
+               | select('search', 'postgresql-backup ') | first
                | regex_replace('^.*postgres ', '') | replace('\%', '%') }}
       become: true
       become_user: postgres

@@ -1,0 +1,25 @@
+---
+- name: "ALL | Try settings that are written wrong"
+  block:
+    - name: "ALL | Run the checks with these settings"
+      ansible.builtin.include_role:
+        name: postgresql
+        tasks_from: "{{ postgresql_test_refusal.file }}"
+      vars:
+        postgresql_package_version: "{{ postgresql_test_refusal.settings.postgresql_package_version | default('') }}"
+        postgresql_extra_packages: "{{ postgresql_test_refusal.settings.postgresql_extra_packages | default([]) }}"
+        postgresql_backup_keep_days: "{{ postgresql_test_refusal.settings.postgresql_backup_keep_days | default(omit) }}"
+        postgresql_hba_entries: "{{ postgresql_test_refusal.settings.postgresql_hba_entries | default([]) }}"
+
+    - name: "ALL | Record that the role accepted them"
+      ansible.builtin.set_fact:
+        postgresql_test_refused_settings: ""
+  rescue:
+    - name: "ALL | Record why the role refused them"
+      ansible.builtin.set_fact:
+        postgresql_test_refused_settings: "{{ ansible_failed_result.msg | default('') }}"
+
+- name: "ALL | Assert the refusal says what to do"
+  ansible.builtin.assert:
+    that: postgresql_test_refusal.expected in postgresql_test_refused_settings
+    fail_msg: "Expected '{{ postgresql_test_refusal.expected }}', got '{{ postgresql_test_refused_settings }}'"
