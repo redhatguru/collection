@@ -9,7 +9,7 @@
 # --------------------------------------------------------------------------
 
 # The major version. Changing it on a host that already runs another major is
-# refused, except by playbooks/postgresql-major-upgrade.yml.
+# refused, except by examples/postgresql/postgresql-major-upgrade.yml.
 postgresql_version: "17"
 
 # The minor release to converge on, e.g. "17.10". The same value works on every
@@ -17,7 +17,7 @@ postgresql_version: "17"
 # to install whatever the repository calls newest, and to leave an installed
 # host on the release it has.
 #
-# To update, raise this and run playbooks/postgresql-install.yml: the packages
+# To update, raise this and run examples/postgresql/postgresql-install.yml: the packages
 # are replaced and PostgreSQL is restarted. A lower value is refused.
 #
 # The apt repository only keeps the last few releases of a major, so an old pin
@@ -28,9 +28,12 @@ postgresql_package_version: ""
 # `dnf update` cannot restart the database on a release nobody chose.
 postgresql_package_hold: true
 
-# Packages an extension in postgresql_databases needs, such as pgvector:
-# "postgresql-17-pgvector" on Ubuntu, "pgvector_17" on Rocky Linux. The contrib
-# extensions (pg_trgm, btree_gist, ...) are installed already.
+# Packages an extension in postgresql_databases needs, each with its version. The
+# contrib extensions (pg_trgm, btree_gist, ...) are installed already. The version
+# goes without the package revision, or with it to get exactly that build:
+#   postgresql_extra_packages:
+#     - name: postgresql-17-pgvector     # pgvector_17 on Rocky Linux
+#       version: "0.8.7"
 postgresql_extra_packages: []
 
 # --------------------------------------------------------------------------
@@ -52,16 +55,16 @@ postgresql_yum_repository_key_url: "https://download.postgresql.org/pub/repos/yu
 # --------------------------------------------------------------------------
 
 postgresql_conf_dir: >-
-  {{ '/var/lib/pgsql/' + postgresql_version + '/data'
+  {{ '/var/lib/pgsql/' ~ postgresql_version ~ '/data'
      if ansible_facts['os_family'] == 'RedHat'
-     else '/etc/postgresql/' + postgresql_version + '/main' }}
+     else '/etc/postgresql/' ~ postgresql_version ~ '/main' }}
 postgresql_hba: "{{ postgresql_conf_dir }}/pg_hba.conf"
 postgresql_conf: "{{ postgresql_conf_dir }}/postgresql.conf"
 # PGDG packages don't put the client binaries on PATH on RedHat family hosts.
 postgresql_bin_dir: >-
-  {{ '/usr/pgsql-' + postgresql_version + '/bin'
+  {{ '/usr/pgsql-' ~ postgresql_version ~ '/bin'
      if ansible_facts['os_family'] == 'RedHat'
-     else '/usr/lib/postgresql/' + postgresql_version + '/bin' }}
+     else '/usr/lib/postgresql/' ~ postgresql_version ~ '/bin' }}
 
 # --------------------------------------------------------------------------
 # Server configuration
@@ -101,8 +104,15 @@ postgresql_hba_entries:
   - type: host
     address: "{{ postgresql_allow_subnet }}"
 
-# Open postgresql_port for postgresql_allow_subnet in ufw or firewalld.
+# Open postgresql_port in ufw or firewalld.
 postgresql_firewall_enabled: true
+
+# The networks the firewall lets through: those in postgresql_hba_entries, without
+# the rules that reject. Set it yourself when an entry has a host name or a keyword
+# such as samenet, or when the firewall has to be stricter.
+postgresql_firewall_subnets: >-
+  {{ [{'method': ''}] | product(postgresql_hba_entries | selectattr('address', 'defined')) | map('combine')
+     | rejectattr('method', 'equalto', 'reject') | map(attribute='address') | unique | list }}
 
 # Password of the postgres superuser. A placeholder the role refuses to use:
 # set the real one from Ansible Vault.
@@ -156,16 +166,16 @@ postgresql_backup_hour: "2"
 postgresql_backup_day: "*"
 postgresql_backup_month: "*"
 postgresql_backup_weekday: "0"
-# Days a dump is kept, by a daily job. 0 keeps every dump, and then the disk is
-# yours to watch.
-postgresql_backup_keep_days: 30
+# The number of dumps to keep per database. The oldest goes once a new one has
+# succeeded. 0 keeps every dump, and then the disk is yours to watch.
+postgresql_backup_max_count: 30
 
 # --------------------------------------------------------------------------
 # Major version upgrades
 # --------------------------------------------------------------------------
 
-# Guards on playbooks/postgresql-major-upgrade.yml and on
-# playbooks/postgresql-major-upgrade-cleanup.yml, which removes the old cluster.
+# Guards on examples/postgresql/postgresql-major-upgrade.yml and on
+# examples/postgresql/postgresql-major-upgrade-cleanup.yml, which removes the old cluster.
 # The second is the point after which there is no way back but the dump.
 postgresql_major_upgrade_enabled: false
 postgresql_major_upgrade_cleanup_enabled: false

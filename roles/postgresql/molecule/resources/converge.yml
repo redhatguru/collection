@@ -39,7 +39,7 @@
             tasks_from: server.yml
           vars:
             postgresql_package_version: "{{ postgresql_test_initial_version }}"
-            postgresql_extra_packages: ["{{ postgresql_test_pgvector_package }}"]
+            postgresql_extra_packages: ["{{ postgresql_test_pgvector_entry }}"]
       rescue:
         - name: "ALL | Report that no build of the extension fits the pinned release"
           ansible.builtin.debug:

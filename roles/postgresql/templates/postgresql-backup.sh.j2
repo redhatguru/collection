@@ -1,0 +1,28 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# Dumps one database, and then removes the oldest dumps. A dump gets its final name
+# only when it is complete, and a failed one stops here, so old dumps then stay.
+# Usage: postgresql-backup DATABASE
+set -eu
+umask 077
+
+database=$1
+directory={{ postgresql_backup_dir | quote }}
+# 0 keeps every dump
+maximum={{ postgresql_backup_max_count | int }}
+
+partial="$directory/$database.partial"
+trap 'rm -f -- "$partial"' EXIT
+
+{{ postgresql_bin_dir | quote }}/pg_dump --port={{ postgresql_port }} --compress=6 --file="$partial" "$database"
+mv -- "$partial" "$directory/${database}_$(date +%Y%m%d%H%M%S).sql.gz"
+
+[ "$maximum" -gt 0 ] || exit 0
+
+# The whole timestamp in the pattern, or the dumps of shop_archive would count as
+# those of shop. The oldest comes first.
+set -- "$directory/${database}_"[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].sql.gz
+while [ "$#" -gt "$maximum" ]; do
+  rm -f -- "$1"
+  shift
+done

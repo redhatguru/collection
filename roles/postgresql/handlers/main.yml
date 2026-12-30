@@ -5,3 +5,9 @@
     state: restarted
     enabled: true
   become: true
+
+- name: "ALL | Reload PostgreSQL so it uses the current pg_hba.conf"
+  ansible.builtin.systemd_service:
+    name: "{{ postgresql_cluster_service_name }}"
+    state: reloaded
+  become: true

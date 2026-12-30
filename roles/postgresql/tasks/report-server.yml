@@ -6,4 +6,5 @@
       - "Pinned release      : {{ postgresql_package_version | default('none, stays on what is installed', true) }}"
       - "Packages held       : {{ 'yes' if postgresql_package_hold | bool else 'no' }}"
       - "Port                : {{ postgresql_port }}"
-      - "Network access from : {{ postgresql_hba_entries | map(attribute='address') | join(', ') }}"
+      - "Network access from : {{ postgresql_hba_entries | selectattr('address', 'defined') | map(attribute='address') | join(', ') }}"
+      - "Firewall open for   : {{ postgresql_firewall_subnets | join(', ') if postgresql_firewall_enabled | bool else 'not managed' }}"

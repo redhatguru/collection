@@ -12,6 +12,7 @@
     update_cache: true
     cache_valid_time: 3600
   become: true
+  register: postgresql_repository_packages
 
 - name: "DEBIAN | Ensure the keyring directory for third-party apt repositories exists"
   ansible.builtin.file:
@@ -40,6 +41,7 @@
     state: absent
   become: true
 
+# The module needs python3-debian, which a dry run on a new host has not installed.
 - name: "DEBIAN | Ensure the PostgreSQL package repository is configured"
   ansible.builtin.deb822_repository:
     name: pgdg
@@ -52,6 +54,7 @@
     state: present
   become: true
   register: postgresql_repository_source
+  when: not (ansible_check_mode and postgresql_repository_packages is changed)
 
 - name: "DEBIAN | Refresh the package lists so the PostgreSQL repository is readable"
   ansible.builtin.apt:

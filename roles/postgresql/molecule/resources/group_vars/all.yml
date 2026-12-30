@@ -24,9 +24,14 @@ postgresql_test_pgvector_package: >-
   {{ 'pgvector_' ~ postgresql_version
      if ansible_facts['os_family'] == 'RedHat'
      else 'postgresql-' ~ postgresql_version ~ '-pgvector' }}
-postgresql_extra_packages: "{{ [postgresql_test_pgvector_package] if postgresql_test_pgvector | bool else [] }}"
+# tasks/discover-releases.yml finds the version.
+postgresql_test_pgvector_entry:
+  name: "{{ postgresql_test_pgvector_package }}"
+  version: "{{ postgresql_test_pgvector_version }}"
+postgresql_extra_packages: "{{ [postgresql_test_pgvector_entry] if postgresql_test_pgvector | bool else [] }}"
 
 postgresql_backup_dir: "/var/backups/molecule-postgresql"
+postgresql_backup_max_count: 2
 
 postgresql_databases:
   - name: molecule_shop
@@ -53,3 +58,9 @@ postgresql_databases:
     users:
       - user: plain-reader
         password: "plain_reader_pass"
+  # A dot, which cron on Debian does not accept in a file name. Its name also starts
+  # like that of another database, whose backups it has to leave alone.
+  - name: molecule_shop.archive
+    users:
+      - user: shop_app
+        password: "shop_app_pass"

@@ -15,3 +15,5 @@
   become: true
   become_user: postgres
   no_log: "{{ postgresql_no_log | bool }}"
+  # A dry run may have changed the port, which the server does not listen on yet.
+  when: not ansible_check_mode

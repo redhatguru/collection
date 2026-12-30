@@ -1,0 +1,13 @@
+---
+# Ignoring the old variable would keep another number of dumps than it says, and
+# remove the rest.
+- name: "ALL | Ensure the number of backups to keep is clear"
+  ansible.builtin.assert:
+    that:
+      - postgresql_backup_keep_days is not defined
+      - postgresql_backup_max_count | string is match('^[0-9]+$')
+    fail_msg: >-
+      postgresql_backup_keep_days is replaced by postgresql_backup_max_count, the
+      number of dumps to keep per database. Remove the old variable, and set the
+      new one to 0 to keep every dump, or to a higher number.
+    quiet: true

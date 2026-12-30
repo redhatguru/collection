@@ -210,26 +210,157 @@
           - -c
           - >-
             {{ (postgresql_test_cron.content | b64decode).splitlines()
-               | select('search', 'pg_dump') | first
+               | select('search', 'postgresql-backup ') | first
                | regex_replace('^.*postgres ', '') | replace('\%', '%') }}
       become: true
       become_user: postgres
       changed_when: true
 
-    - name: "ALL | Find the dump it wrote"
+    - name: "ALL | Run the script a few more times, for two databases with names that start the same"
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          for run in 1 2 3; do
+            /usr/local/bin/postgresql-backup molecule_shop
+            /usr/local/bin/postgresql-backup molecule_shop.archive
+            sleep 1
+          done
+      become: true
+      become_user: postgres
+      changed_when: true
+
+    - name: "ALL | Find the dumps"
       ansible.builtin.find:
         paths: /var/backups/molecule-postgresql
-        patterns: "molecule_shop_*.sql.gz"
       become: true
       register: postgresql_test_dumps
 
-    - name: "ALL | Assert the job wrote a non-empty dump and has a retention job"
+    - name: "ALL | Try to back up a database that does not exist"
+      ansible.builtin.command:
+        argv: [/usr/local/bin/postgresql-backup, molecule_missing]
+      become: true
+      become_user: postgres
+      register: postgresql_test_failed_dump
+      changed_when: false
+      failed_when: postgresql_test_failed_dump.rc == 0
+
+    - name: "ALL | Find the dumps after the failure"
+      ansible.builtin.find:
+        paths: /var/backups/molecule-postgresql
+      become: true
+      register: postgresql_test_dumps_after
+
+    - name: "ALL | Read the jobs of the other databases"
+      ansible.builtin.slurp:
+        src: "/etc/cron.d/{{ item }}"
+      become: true
+      register: postgresql_test_other_crons
+      loop:
+        - postgresql-backup-molecule_awx
+        - postgresql-backup-molecule_shop_archive
+
+    - name: "ALL | Assert each database keeps the number of dumps asked for, and a failure changes nothing"
       ansible.builtin.assert:
         that:
-          - postgresql_test_dumps.files | length > 0
-          - (postgresql_test_dumps.files | first).size > 100
-          - "'-mtime +30 -delete' in postgresql_test_cron.content | b64decode"
-          - "'molecule_awx' not in postgresql_test_cron.content | b64decode"
+          - postgresql_test_names | select('match', '^molecule_shop_[0-9]{14}\\.sql\\.gz$') | list | length == 2
+          - postgresql_test_names | select('match', '^molecule_shop\\.archive_[0-9]{14}\\.sql\\.gz$') | list | length == 2
+          - postgresql_test_dumps.files | map(attribute='size') | min > 100
+          - postgresql_test_names | sort == postgresql_test_dumps_after.files | map(attribute='path') | map('basename') | sort
+          - "'retention' not in postgresql_test_other_crons.results[0].content | b64decode"
+          - "'postgresql-backup molecule_shop.archive' in postgresql_test_other_crons.results[1].content | b64decode"
+        fail_msg: "{{ postgresql_test_names }}, then {{ postgresql_test_dumps_after.files | map(attribute='path') | list }}"
+      vars:
+        postgresql_test_names: "{{ postgresql_test_dumps.files | map(attribute='path') | map('basename') | list }}"
+
+    # --------------------------------------------------------------------
+    # The network
+    # --------------------------------------------------------------------
+
+    - name: "ALL | Ask since when the server runs"
+      ansible.builtin.command: &postgresql_test_start
+        argv: ["{{ postgresql_test_psql }}", --port=5433, -tAc, SELECT pg_postmaster_start_time()]
+      become: true
+      become_user: postgres
+      register: postgresql_test_start_before
+      changed_when: false
+
+    - name: "ALL | Let two more networks in"
+      ansible.builtin.include_role:
+        name: postgresql
+        tasks_from: server.yml
+      vars:
+        postgresql_package_version: "{{ postgresql_test_target_version }}"
+        postgresql_hba_entries:
+          - address: "{{ postgresql_allow_subnet }}"
+          - address: 10.20.0.0/16
+          - address: "2001:db8::/64"
+          - address: 10.30.0.0/16
+            method: reject
+
+    - name: "ALL | Ask again since when the server runs"
+      ansible.builtin.command: *postgresql_test_start
+      become: true
+      become_user: postgres
+      register: postgresql_test_start_after
+      changed_when: false
+
+    - name: "ALL | Collect the firewall rules"
+      ansible.builtin.command:
+        argv: "{{ ['firewall-cmd', '--list-rich-rules'] if ansible_facts['os_family'] == 'RedHat' else ['ufw', 'show', 'added'] }}"
+      become: true
+      register: postgresql_test_firewall
+      changed_when: false
+
+    - name: "ALL | Assert the server kept running and the firewall follows pg_hba.conf"
+      ansible.builtin.assert:
+        that:
+          - postgresql_test_start_before.stdout == postgresql_test_start_after.stdout
+          - "'10.10.0.0/16' in postgresql_test_firewall.stdout"
+          - "'10.20.0.0/16' in postgresql_test_firewall.stdout"
+          - "'2001:db8::/64' in postgresql_test_firewall.stdout"
+          - "'10.30.0.0/16' not in postgresql_test_firewall.stdout"
+        fail_msg: "{{ postgresql_test_firewall.stdout }}"
+
+    - name: "ALL | Try a rule that PostgreSQL cannot read"
+      block:
+        - name: "ALL | Ask for a method that does not exist"
+          ansible.builtin.include_role:
+            name: postgresql
+            tasks_from: server.yml
+          vars:
+            postgresql_package_version: "{{ postgresql_test_target_version }}"
+            postgresql_hba_entries:
+              - address: 10.20.0.0/16
+                method: no-such-method
+
+        - name: "ALL | Record that the role accepted the rule"
+          ansible.builtin.set_fact:
+            postgresql_test_refused_rule: ""
+      rescue:
+        - name: "ALL | Record why the role refused the rule"
+          ansible.builtin.set_fact:
+            postgresql_test_refused_rule: "{{ ansible_failed_result.msg | default('') }}"
+
+    - name: "ALL | Put the rules right again"
+      ansible.builtin.include_role:
+        name: postgresql
+        tasks_from: server.yml
+      vars:
+        postgresql_package_version: "{{ postgresql_test_target_version }}"
+
+    - name: "ALL | Assert the refusal named the rule"
+      ansible.builtin.assert:
+        that: "'no-such-method' in postgresql_test_refused_rule"
+        fail_msg: "{{ postgresql_test_refused_rule }}"
+
+    - name: "ALL | Collect the version of the extension"
+      ansible.builtin.package_facts:
+        manager: "{{ 'rpm' if ansible_facts['os_family'] == 'RedHat' else 'apt' }}"
+
+    - name: "ALL | Assert the extension is installed at its pin"
+      ansible.builtin.assert:
+        that: ansible_facts['packages'][postgresql_test_pgvector_package][0].version.split('-')[0] == postgresql_test_pgvector_version
+        fail_msg: "{{ ansible_facts['packages'][postgresql_test_pgvector_package] | to_json }}"
 
     # --------------------------------------------------------------------
     # What the role has to refuse
@@ -314,6 +445,37 @@
         - name: "ALL | Record that the role refused two passwords"
           ansible.builtin.set_fact:
             postgresql_test_refused_two_passwords: true
+
+    - name: "ALL | Try settings that are written wrong"
+      ansible.builtin.include_tasks: tasks/refused-settings.yml
+      loop:
+        - {file: preflight-packages.yml, expected: between quotes, settings: {postgresql_package_version: 17.10}}
+        - {file: preflight-packages.yml, expected: needs a `name`, settings: {postgresql_extra_packages: [postgresql-17-pgvector]}}
+        - {file: preflight-packages.yml, expected: needs a `name`, settings: {postgresql_extra_packages: [{name: postgresql-17-pgvector}]}}
+        - {file: preflight-packages.yml, expected: needs a `name`, settings: {postgresql_extra_packages: [{name: x, version: 0.8}]}}
+        - {file: preflight-backup.yml, expected: is replaced by, settings: {postgresql_backup_keep_days: 7}}
+        - {file: firewall.yml, expected: Set postgresql_firewall_subnets, settings: {postgresql_hba_entries: [{address: samenet}]}}
+      loop_control:
+        loop_var: postgresql_test_refusal
+        label: "{{ postgresql_test_refusal.settings }}"
+
+    - name: "ALL | Switch the backups off"
+      ansible.builtin.include_role:
+        name: postgresql
+        tasks_from: databases.yml
+      vars:
+        postgresql_backup_enabled: false
+
+    - name: "ALL | Look for jobs that are left"
+      ansible.builtin.find:
+        paths: /etc/cron.d
+        patterns: "postgresql-backup-*"
+      become: true
+      register: postgresql_test_jobs_left
+
+    - name: "ALL | Assert no backup is scheduled any more"
+      ansible.builtin.assert:
+        that: postgresql_test_jobs_left.matched == 0
 
     - name: "ALL | Assert the role refused all of them"
       ansible.builtin.assert:

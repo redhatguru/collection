@@ -1,6 +1,6 @@
 ---
-# Worked example for playbooks/postgresql-install.yml and
-# playbooks/postgresql-databases.yml. Every variable and its default is in
+# Worked example for examples/postgresql/postgresql-install.yml and
+# examples/postgresql/postgresql-databases.yml. Every variable and its default is in
 # roles/postgresql/defaults/main.yml.
 #
 # Create the secrets below, and put the results in a vault file next to this one:
@@ -8,8 +8,13 @@
 
 postgresql_version: "17"
 
-# Raise this and run playbooks/postgresql-install.yml to update.
+# Raise this and run examples/postgresql/postgresql-install.yml to update.
 postgresql_package_version: "17.11"
+
+# A package for an extension, with its version. On Rocky Linux the name is pgvector_17.
+# postgresql_extra_packages:
+#   - name: postgresql-17-pgvector
+#     version: "0.8.7"
 
 postgresql_allow_subnet: "10.10.70.0/24"
 postgresql_root_password: "{{ vault_postgresql_root_password }}"
@@ -17,6 +22,9 @@ postgresql_root_password: "{{ vault_postgresql_root_password }}"
 postgresql_settings:
   max_connections: 200
   shared_buffers: "1GB"
+
+# Dumps to keep per database. 0 keeps every dump.
+postgresql_backup_max_count: 10
 
 postgresql_databases:
   - name: awx

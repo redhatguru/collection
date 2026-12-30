@@ -8,35 +8,44 @@
     mode: "0700"
   become: true
 
-# --compress rather than a pipe to gzip: /bin/sh has no pipefail, so a failing
-# pg_dump would leave an empty archive and a job that reports success. In
-# /etc/cron.d because the postgres account isn't allowed to run crontab itself.
+- name: "ALL | Ensure the backup script exists"
+  ansible.builtin.template:
+    src: postgresql-backup.sh.j2
+    dest: "{{ postgresql_backup_script }}"
+    owner: root
+    group: root
+    mode: "0755"
+  become: true
+
+# In /etc/cron.d because the postgres account isn't allowed to run crontab itself.
 - name: "ALL | Ensure every database has a scheduled pg_dump backup"
   ansible.builtin.cron:
     name: "PostgreSQL backup of {{ item }}"
-    cron_file: "postgresql-backup-{{ item }}"
+    cron_file: "{{ postgresql_backup_cron_prefix }}{{ item | regex_replace('[^A-Za-z0-9_-]', '_') }}"
     user: postgres
     minute: "{{ postgresql_backup_minute }}"
     hour: "{{ postgresql_backup_hour }}"
     day: "{{ postgresql_backup_day }}"
     month: "{{ postgresql_backup_month }}"
     weekday: "{{ postgresql_backup_weekday }}"
-    job: >-
-      {{ postgresql_bin_dir }}/pg_dump --port={{ postgresql_port }} --compress=6
-      --file={{ postgresql_backup_dir }}/{{ item }}_$(date +\%Y\%m\%d\%H\%M\%S).sql.gz {{ item }}
+    job: "{{ postgresql_backup_script }} {{ item | quote | replace('%', '\\%') }}"
   become: true
   loop: "{{ postgresql_databases | map(attribute='name') | list }}"
 
-- name: "ALL | Ensure old backups are pruned"
+# Releases before 4.0.0 removed old dumps with a job of its own, also when new
+# dumps failed.
+- name: "ALL | Ensure the separate job that removed old backups is gone"
   ansible.builtin.cron:
     name: "PostgreSQL backup retention for {{ item }}"
-    cron_file: "postgresql-backup-{{ item }}"
+    cron_file: "{{ postgresql_backup_cron_prefix }}{{ item | regex_replace('[^A-Za-z0-9_-]', '_') }}"
     user: postgres
-    minute: "30"
-    hour: "{{ postgresql_backup_hour }}"
-    job: >-
-      find {{ postgresql_backup_dir }} -maxdepth 1 -type f -name '{{ item }}_*.sql.gz'
-      -mtime +{{ postgresql_backup_keep_days | int }} -delete
-    state: "{{ 'present' if postgresql_backup_keep_days | int > 0 else 'absent' }}"
+    state: absent
   become: true
   loop: "{{ postgresql_databases | map(attribute='name') | list }}"
+
+- name: "ALL | Ensure no job is left under a name that cron skips"
+  ansible.builtin.file:
+    path: "/etc/cron.d/{{ postgresql_backup_cron_prefix }}{{ item }}"
+    state: absent
+  become: true
+  loop: "{{ postgresql_databases | map(attribute='name') | select('search', '[^A-Za-z0-9_-]') | list }}"

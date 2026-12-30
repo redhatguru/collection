@@ -4,55 +4,18 @@
   gather_facts: true
 
   tasks:
-    - name: "ALL | Try an upgrade that pg_upgrade will refuse"
-      block:
-        - name: "ALL | Ask for an upgrade with an option pg_upgrade does not know"
-          ansible.builtin.include_role:
-            name: postgresql
-            tasks_from: upgrade-major.yml
-          vars:
-            postgresql_version: "18"
-            postgresql_major_upgrade_enabled: true
-            postgresql_major_upgrade_extra_arguments: ["--not-an-option"]
+    - name: "ALL | Work out which releases this test run uses"
+      ansible.builtin.include_tasks: ../tasks/discover-releases.yml
 
-        - name: "ALL | Record that the upgrade went through"
-          ansible.builtin.set_fact:
-            postgresql_test_upgrade_failed: false
-      rescue:
-        - name: "ALL | Record that the upgrade failed"
-          ansible.builtin.set_fact:
-            postgresql_test_upgrade_failed: true
-
-    - name: "ALL | Read the row from whichever server answers"
-      community.postgresql.postgresql_query:
-        login_db: molecule_shop
-        login_port: 5433
-        query: "SELECT current_setting('server_version_num') AS version, name FROM survivor"
-      become: true
-      become_user: postgres
-      register: postgresql_test_after_failure
-      retries: 12
-      delay: 5
-      until: postgresql_test_after_failure is not failed
-
-    - name: "ALL | Collect the packages the failed upgrade left behind"
-      ansible.builtin.package_facts:
-        manager: "{{ 'rpm' if ansible_facts['os_family'] == 'RedHat' else 'apt' }}"
-
-    - name: "ALL | Run the normal checks for the old major version, which must still pass"
-      ansible.builtin.include_role:
-        name: postgresql
-        tasks_from: preflight.yml
-
-    - name: "ALL | Assert the failed upgrade left the old server running with its data"
-      ansible.builtin.assert:
-        that:
-          - postgresql_test_upgrade_failed
-          - "'postgresql-18' not in ansible_facts['packages']"
-          - "'postgresql18-server' not in ansible_facts['packages']"
-          - postgresql_test_after_failure.query_result[0].version is match('^17')
-          - postgresql_test_after_failure.query_result[0].name == 'still here'
-        fail_msg: "{{ postgresql_test_after_failure.query_result | to_json }}"
+    - name: "ALL | Fail an upgrade on a package, and on pg_upgrade itself"
+      ansible.builtin.include_tasks: ../tasks/failed-upgrade.yml
+      loop:
+        - packages: [{name: molecule-no-such-package, version: "1.0"}]
+          arguments: []
+        - packages: []
+          arguments: ["--not-an-option"]
+      loop_control:
+        loop_var: postgresql_test_failure
 
 - name: Upgrade to the new major version
   hosts: all
@@ -66,3 +29,92 @@
       ansible.builtin.include_role:
         name: postgresql
         tasks_from: upgrade-major.yml
+
+- name: Finish an upgrade that stopped halfway
+  hosts: all
+  gather_facts: true
+  vars:
+    postgresql_version: "18"
+    postgresql_major_upgrade_enabled: true
+    postgresql_test_rhel: "{{ ansible_facts['os_family'] == 'RedHat' }}"
+    postgresql_test_old_unit: "{{ 'postgresql-17' if postgresql_test_rhel else 'postgresql@17-main' }}"
+    postgresql_test_new_unit: "{{ 'postgresql-18' if postgresql_test_rhel else 'postgresql@18-main' }}"
+    postgresql_test_new_data: "{{ '/var/lib/pgsql/18/data' if postgresql_test_rhel else '/var/lib/postgresql/18/main' }}"
+
+  tasks:
+    # What a host looks like when the connection was lost right after pg_upgrade and
+    # it has been restarted since.
+    - name: "ALL | Ensure the upgrade looks interrupted"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      become: true
+      loop:
+        - "{{ postgresql_test_new_data }}/ansible-major-upgrade-finished"
+        - /etc/cron.d/postgresql-backup-molecule_shop
+
+    - name: "DEBIAN | Ensure the old cluster starts at boot"
+      ansible.builtin.copy:
+        dest: /etc/postgresql/17/main/start.conf
+        content: "auto\n"
+        owner: postgres
+        group: postgres
+        mode: "0644"
+      become: true
+      when: not postgresql_test_rhel
+
+    - name: "ALL | Ensure the new server is stopped"
+      ansible.builtin.systemd_service:
+        name: "{{ postgresql_test_new_unit }}"
+        state: stopped
+        daemon_reload: true
+      become: true
+
+    - name: "ALL | Ensure the old server runs"
+      ansible.builtin.systemd_service:
+        name: "{{ postgresql_test_old_unit }}"
+        state: started
+        enabled: "{{ true if postgresql_test_rhel else omit }}"
+      become: true
+
+    - name: "ALL | Try to finish while the old server is in use"
+      block:
+        - name: "ALL | Run the upgrade again"
+          ansible.builtin.include_role:
+            name: postgresql
+            tasks_from: upgrade-major.yml
+
+        - name: "ALL | Record that the role went on"
+          ansible.builtin.set_fact:
+            postgresql_test_refused_old: ""
+      rescue:
+        - name: "ALL | Record why the role stopped"
+          ansible.builtin.set_fact:
+            postgresql_test_refused_old: "{{ ansible_failed_result.msg | default('') }}"
+
+    - name: "ALL | Assert the role left the choice to a person"
+      ansible.builtin.assert:
+        that: "'went back to the old server' in postgresql_test_refused_old"
+        fail_msg: "{{ postgresql_test_refused_old }}"
+
+    - name: "ALL | Ensure the old server is stopped"
+      ansible.builtin.systemd_service:
+        name: "{{ postgresql_test_old_unit }}"
+        state: stopped
+      become: true
+
+    # verify.yml checks the result after a reboot.
+    - name: "ALL | Ensure the upgrade is finished"
+      ansible.builtin.include_role:
+        name: postgresql
+        tasks_from: upgrade-major.yml
+
+    - name: "ALL | Check that the role recorded the end of the upgrade"
+      ansible.builtin.stat:
+        path: "{{ postgresql_test_new_data }}/ansible-major-upgrade-finished"
+      become: true
+      register: postgresql_test_finished
+
+    - name: "ALL | Assert the upgrade is finished"
+      ansible.builtin.assert:
+        that: postgresql_test_finished.stat.exists

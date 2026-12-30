@@ -62,14 +62,13 @@ roles work together, with a complete example.
 - `playbooks/` — `site.yml`, `k3s.yml`, `applications.yml` and
   `upgrade.yml` for the K3s roles, `gitlab.yml`, `gitlab-example.yml`,
   `gitlab-backup.yml`, `gitlab-upgrade.yml` and `gitlab-runner.yml` for GitLab,
-  `postgresql.yml`, `postgresql-install.yml`, `postgresql-databases.yml`,
-  `postgresql-major-upgrade.yml` and `postgresql-major-upgrade-cleanup.yml` for
-  PostgreSQL, `elastic-stack.yml`, `elastic-upgrade.yml`, `elasticsearch.yml`,
+  `elastic-stack.yml`, `elastic-upgrade.yml`, `elasticsearch.yml`,
   `kibana.yml`, `logstash.yml`, `fleetserver.yml` and `elastic-agent.yml` for
   the Elastic Stack,
   plus other utility playbooks
 - `inventories/` — worked inventory examples (`lab-single-node`, `lab-ha`,
-  `lab-gitlab`, `lab-postgresql`, `lab-elastic`)
+  `lab-gitlab`, `lab-elastic`)
+- `examples/postgresql/` — the playbooks and a worked inventory for PostgreSQL
 - `docs/` — documentation that spans several roles (`elastic-stack.md`)
 - `plugins/` — custom modules, filters, and other plugins
 

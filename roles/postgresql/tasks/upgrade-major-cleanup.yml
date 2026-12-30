@@ -1,5 +1,5 @@
 ---
-# Entry point for playbooks/postgresql-major-upgrade-cleanup.yml. Removes the old
+# Entry point for examples/postgresql/postgresql-major-upgrade-cleanup.yml. Removes the old
 # cluster and its packages after a major upgrade. There is no way back from this
 # but the dump, so it refuses anything that has not provably finished upgrading.
 
@@ -33,7 +33,7 @@
   block:
     - name: "ALL | Check that this host finished upgrading to the requested major version"
       ansible.builtin.stat:
-        path: "{{ postgresql_major_upgrade_marker }}"
+        path: "{{ postgresql_major_upgrade_finished_marker }}"
       become: true
       register: postgresql_major_upgrade_marker_state
 
@@ -46,7 +46,8 @@
           {{ inventory_hostname }} has PostgreSQL
           {{ postgresql_other_major_versions | join(', ') }} installed, but no
           finished upgrade to {{ postgresql_version }}. That data may be the only
-          copy, so it stays.
+          copy, so it stays. If the upgrade was interrupted, or done by an older
+          release of this role, run the upgrade again first: it finishes the rest.
         quiet: true
 
     - name: "ALL | Record the major version this host was upgraded from"
@@ -57,6 +58,7 @@
       ansible.builtin.import_tasks: validate.yml
 
     - name: "DEBIAN | Ensure the old cluster is gone"
+      # No module knows the clusters of postgresql-common.
       ansible.builtin.command:
         argv: [pg_dropcluster, --stop, "{{ postgresql_major_upgrade_old_major }}", main]
         removes: "{{ postgresql_major_upgrade_old_data_dir }}/PG_VERSION"

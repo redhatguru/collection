@@ -4,12 +4,15 @@
 
 - name: "RHEL | Ensure the PostgreSQL packages are installed and locked"
   ansible.builtin.import_tasks: packages-RedHat.yml
+  when: not postgresql_dry_run_without_packages
 
 - name: "RHEL | Ensure the database cluster is initialized"
+  # No module creates a cluster. This is the script of the package.
   ansible.builtin.command:
     argv: ["{{ postgresql_bin_dir }}/postgresql-{{ postgresql_version }}-setup", initdb]
     creates: "{{ postgresql_conf_dir }}/PG_VERSION"
   become: true
+  when: not postgresql_dry_run_without_packages
 
 - name: "RHEL | Ensure PostgreSQL is enabled and running"
   ansible.builtin.systemd_service:
@@ -18,3 +21,4 @@
     enabled: true
     daemon_reload: true
   become: true
+  when: not postgresql_dry_run_without_packages

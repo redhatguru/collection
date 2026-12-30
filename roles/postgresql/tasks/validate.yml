@@ -10,6 +10,8 @@
   when: ansible_facts['os_family'] == 'Debian'
 
 - name: "ALL | Ask the server which release it is running"
+  # No module is certain to work here: this uses the client of the server itself, and so also shows that
+  # it works.
   ansible.builtin.command:
     argv:
       - "{{ postgresql_bin_dir }}/psql"
@@ -38,4 +40,32 @@
       package installed is {{ postgresql_installed_version }} and
       postgresql_package_version asks for
       '{{ postgresql_package_version | default('', true) }}'.
+    quiet: true
+
+- name: "ALL | Ask the server whether it can read every rule in pg_hba.conf"
+  # No module is certain to work here: this uses the client of the server itself, like the question
+  # above.
+  ansible.builtin.command:
+    argv:
+      - "{{ postgresql_bin_dir }}/psql"
+      - --port={{ postgresql_port }}
+      - --tuples-only
+      - --no-align
+      - --command=SELECT 'line ' || line_number || ', ' || error FROM pg_hba_file_rules WHERE error IS NOT NULL
+  become: true
+  become_user: postgres
+  register: postgresql_hba_errors
+  changed_when: false
+  check_mode: false
+
+# With a line it cannot read, a reload keeps the old rules and says nothing, and
+# the next restart leaves the server down.
+- name: "ALL | Ensure the server uses the rules in pg_hba.conf"
+  ansible.builtin.assert:
+    that:
+      - postgresql_hba_errors.stdout | trim | length == 0
+    fail_msg: >-
+      PostgreSQL cannot read {{ postgresql_hba }}: {{ postgresql_hba_errors.stdout_lines | join('; ') }}.
+      It still uses the previous rules, and will not start again with this file.
+      Correct postgresql_hba_entries and run this again.
     quiet: true

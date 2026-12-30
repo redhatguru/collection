@@ -30,6 +30,32 @@
          | regex_findall('\s(' ~ postgresql_version ~ '\.[0-9]+)-')
          | unique | community.general.version_sort | list }}
 
+- name: "RHEL | Ask the repository which releases of the extension it offers"
+  ansible.builtin.command:
+    argv: [dnf, --showduplicates, list, "{{ postgresql_test_pgvector_package }}"]
+  become: true
+  register: postgresql_test_rpm_pgvector
+  changed_when: false
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: "DEBIAN | Ask the repository which releases of the extension it offers"
+  ansible.builtin.command:
+    argv: [apt-cache, madison, "{{ postgresql_test_pgvector_package }}"]
+  register: postgresql_test_deb_pgvector
+  changed_when: false
+  when: ansible_facts['os_family'] == 'Debian'
+
+# Not the newest, which would be installed without a pin as well.
+- name: "ALL | Choose the release of the extension"
+  ansible.builtin.set_fact:
+    postgresql_test_pgvector_version: >-
+      {{ ((postgresql_test_rpm_pgvector.stdout if ansible_facts['os_family'] == 'RedHat'
+          else postgresql_test_deb_pgvector.stdout)
+         | regex_findall('\s([0-9]+\.[0-9]+\.[0-9]+)-')
+         | unique | community.general.version_sort | list)[-2] }}
+
 - name: "ALL | Report the releases this test uses"
   ansible.builtin.debug:
-    msg: "Installing {{ postgresql_test_initial_version }}, then updating to {{ postgresql_test_target_version }}"
+    msg: >-
+      Installing {{ postgresql_test_initial_version }}, then updating to {{ postgresql_test_target_version }},
+      with pgvector {{ postgresql_test_pgvector_version }}

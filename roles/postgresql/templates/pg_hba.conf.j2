@@ -10,5 +10,5 @@ host    all          all       127.0.0.1/32  {{ postgresql_auth_method }}
 host    all          all       ::1/128       {{ postgresql_auth_method }}
 
 {% for entry in postgresql_hba_entries %}
-{{ entry.type | default('host') }}  {{ entry.database | default('all') }}  {{ entry.user | default('all') }}  {{ entry.address }}  {{ entry.method | default(postgresql_auth_method) }}
+{{ entry.type | default('host') }}  {{ entry.database | default('all') }}  {{ entry.user | default('all') }}  {{ entry.address | default('') }}  {{ entry.method | default(postgresql_auth_method) }}
 {% endfor %}
