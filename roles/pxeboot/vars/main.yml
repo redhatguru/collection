@@ -162,6 +162,26 @@ pxeboot_images:
       - "parrot/{{ pxeboot_parrot_version }}/media/live/vmlinuz"
       - "parrot/{{ pxeboot_parrot_version }}/media/live/initrd.img"
       - "parrot/{{ pxeboot_parrot_version }}/media/live/filesystem.squashfs"
+  - id: caine
+    label: CAINE
+    version: "{{ pxeboot_caine_version }}"
+    enabled: "{{ pxeboot_caine | bool }}"
+    category: "{{ pxeboot_caine_category | trim }}"
+    firmware: [bios, uefi]
+    recipe: live
+    url: "{{ pxeboot_caine_url }}"
+    checksum: "{{ pxeboot_caine_checksum }}"
+    path: "caine/{{ pxeboot_caine_version }}"
+    kernel: casper/vmlinuz
+    initrd: casper/initrd.gz
+    kernel_args: >-
+      boot=casper ip=dhcp noprompt fsck.mode=skip initramfs_options=size=80%
+      iso-url={{ pxeboot_image_url }}/caine/{{ pxeboot_caine_version }}/caine.iso
+      {{ pxeboot_caine_kernel_args }}
+    files:
+      - "caine/{{ pxeboot_caine_version }}/media/casper/vmlinuz"
+      - "caine/{{ pxeboot_caine_version }}/media/casper/initrd.gz"
+      - "caine/{{ pxeboot_caine_version }}/caine.iso"
   - id: systemrescue
     label: SystemRescue
     version: "{{ pxeboot_systemrescue_version }}"
@@ -223,6 +243,46 @@ pxeboot_images:
       - "rescuezilla/{{ pxeboot_rescuezilla_version }}/media/casper/vmlinuz"
       - "rescuezilla/{{ pxeboot_rescuezilla_version }}/media/casper/initrd.lz"
       - "rescuezilla/{{ pxeboot_rescuezilla_version }}/rescuezilla.iso"
+  - id: redorescue
+    label: Redo Rescue
+    version: "{{ pxeboot_redorescue_version }}"
+    enabled: "{{ pxeboot_redorescue | bool }}"
+    category: "{{ pxeboot_redorescue_category | trim }}"
+    firmware: [bios, uefi]
+    recipe: live
+    url: "{{ pxeboot_redorescue_url }}"
+    checksum: "{{ pxeboot_redorescue_checksum }}"
+    path: "redorescue/{{ pxeboot_redorescue_version }}"
+    kernel: vmlinuz
+    initrd: initrd
+    kernel_args: >-
+      boot=live noprompt noeject nocomponents quiet splash
+      fetch={{ pxeboot_image_url }}/redorescue/{{ pxeboot_redorescue_version }}/media/live/filesystem.squashfs
+      {{ pxeboot_redorescue_kernel_args }}
+    files:
+      - "redorescue/{{ pxeboot_redorescue_version }}/media/vmlinuz"
+      - "redorescue/{{ pxeboot_redorescue_version }}/media/initrd"
+      - "redorescue/{{ pxeboot_redorescue_version }}/media/live/filesystem.squashfs"
+  - id: gparted
+    label: GParted Live
+    version: "{{ pxeboot_gparted_version }}"
+    enabled: "{{ pxeboot_gparted | bool }}"
+    category: "{{ pxeboot_gparted_category | trim }}"
+    firmware: [bios, uefi]
+    recipe: live
+    url: "{{ pxeboot_gparted_url }}"
+    checksum: "{{ pxeboot_gparted_checksum }}"
+    path: "gparted/{{ pxeboot_gparted_version }}"
+    kernel: live/vmlinuz
+    initrd: live/initrd.img
+    kernel_args: >-
+      boot=live union=overlay username=user config components noswap noeject net.ifnames=0 nosplash
+      fetch={{ pxeboot_image_url }}/gparted/{{ pxeboot_gparted_version }}/media/live/filesystem.squashfs
+      {{ pxeboot_gparted_kernel_args }}
+    files:
+      - "gparted/{{ pxeboot_gparted_version }}/media/live/vmlinuz"
+      - "gparted/{{ pxeboot_gparted_version }}/media/live/initrd.img"
+      - "gparted/{{ pxeboot_gparted_version }}/media/live/filesystem.squashfs"
   - id: proxmox
     label: Install Proxmox VE
     version: "{{ pxeboot_proxmox_version }}"
@@ -253,6 +313,176 @@ pxeboot_images:
     firmware: [bios]
     files:
       - "ultimatebootcd/{{ pxeboot_ultimatebootcd_version }}/ubcd.iso"
+  - id: supergrub
+    label: Super GRUB2 Disk
+    version: "{{ pxeboot_supergrub_version }}"
+    enabled: "{{ pxeboot_supergrub | bool }}"
+    category: "{{ pxeboot_supergrub_category | trim }}"
+    firmware: [bios, uefi]
+    recipe: sanboot
+    url: "{{ pxeboot_supergrub_url }}"
+    checksum: "{{ pxeboot_supergrub_checksum }}"
+    path: "supergrub/{{ pxeboot_supergrub_version }}"
+    files:
+      - "supergrub/{{ pxeboot_supergrub_version }}/supergrub.iso"
+  - id: rescatux
+    label: Rescatux
+    version: "{{ pxeboot_rescatux_version }}"
+    enabled: "{{ pxeboot_rescatux | bool }}"
+    category: "{{ pxeboot_rescatux_category | trim }}"
+    firmware: [bios, uefi]
+    recipe: live
+    url: "{{ pxeboot_rescatux_url }}"
+    checksum: "{{ pxeboot_rescatux_checksum }}"
+    path: "rescatux/{{ pxeboot_rescatux_version }}"
+    # The 64-bit kernel of the medium. The second one is for 32-bit computers.
+    kernel: live/vmlinuz1
+    initrd: live/initrd1.img
+    kernel_args: >-
+      boot=live config noprompt noeject quiet splash locales=en_US.UTF-8 selinux=1 security=selinux enforcing=0
+      fetch={{ pxeboot_image_url }}/rescatux/{{ pxeboot_rescatux_version }}/media/live/filesystem.squashfs
+      {{ pxeboot_rescatux_kernel_args }}
+    files:
+      - "rescatux/{{ pxeboot_rescatux_version }}/media/live/vmlinuz1"
+      - "rescatux/{{ pxeboot_rescatux_version }}/media/live/initrd1.img"
+      - "rescatux/{{ pxeboot_rescatux_version }}/media/live/filesystem.squashfs"
+  - id: kaspersky
+    label: Kaspersky Rescue Disk
+    version: "{{ pxeboot_kaspersky_version }}"
+    enabled: "{{ pxeboot_kaspersky | bool }}"
+    category: "{{ pxeboot_kaspersky_category | trim }}"
+    firmware: [bios, uefi]
+    recipe: live
+    file: "{{ pxeboot_kaspersky_file }}"
+    url: "{{ pxeboot_kaspersky_url }}"
+    checksum: "{{ pxeboot_kaspersky_checksum }}"
+    # Kaspersky replaces the file often and publishes no checksum
+    checksum_optional: true
+    path: "kaspersky/{{ pxeboot_kaspersky_version }}"
+    kernel: live/vmlinuz
+    initrd: live/initrd.img
+    kernel_args: >-
+      boot=live components locales=en_US.UTF-8
+      fetch={{ pxeboot_image_url }}/kaspersky/{{ pxeboot_kaspersky_version }}/kaspersky.iso
+      {{ pxeboot_kaspersky_kernel_args }}
+    files:
+      - "kaspersky/{{ pxeboot_kaspersky_version }}/media/live/vmlinuz"
+      - "kaspersky/{{ pxeboot_kaspersky_version }}/media/live/initrd.img"
+      - "kaspersky/{{ pxeboot_kaspersky_version }}/kaspersky.iso"
+  - id: drweb
+    label: Dr.Web LiveDisk
+    version: "{{ pxeboot_drweb_version }}"
+    enabled: "{{ pxeboot_drweb | bool }}"
+    category: "{{ pxeboot_drweb_category | trim }}"
+    firmware: [bios, uefi]
+    recipe: live
+    url: "{{ pxeboot_drweb_url }}"
+    checksum: "{{ pxeboot_drweb_checksum }}"
+    path: "drweb/{{ pxeboot_drweb_version }}"
+    kernel: casper/vmlinuz
+    initrd: casper/initrd.lz
+    # The system can only mount its medium over NFS or SMB, or find it here in the initrd
+    initrd_iso: /drweb.iso
+    kernel_args: >-
+      boot=casper union=aufs rootfstype=ramfs live-media=/drweb.iso noprompt quiet splash console=tty1
+      {{ pxeboot_drweb_kernel_args }}
+    files:
+      - "drweb/{{ pxeboot_drweb_version }}/media/casper/vmlinuz"
+      - "drweb/{{ pxeboot_drweb_version }}/media/casper/initrd.lz"
+      - "drweb/{{ pxeboot_drweb_version }}/drweb.iso"
+  - id: ophcrack
+    label: ophcrack
+    version: "{{ pxeboot_ophcrack_version }}"
+    enabled: "{{ pxeboot_ophcrack | bool }}"
+    category: "{{ pxeboot_ophcrack_category | trim }}"
+    firmware: [bios]
+    recipe: ophcrack
+    url: "{{ pxeboot_ophcrack_url }}"
+    checksum: "{{ pxeboot_ophcrack_checksum }}"
+    path: "ophcrack/{{ pxeboot_ophcrack_version }}"
+    files: >-
+      {{ ['media/boot/bzImage', 'media/boot/rootfs.gz', 'local.sh']
+         | union(pxeboot_ophcrack_tables | map('regex_replace', '^', 'media/tables/vista_proba_free/'))
+         | map('regex_replace', '^', 'ophcrack/' ~ pxeboot_ophcrack_version ~ '/') | list }}
+  - id: chntpw
+    label: chntpw
+    version: "{{ pxeboot_chntpw_version }}"
+    enabled: "{{ pxeboot_chntpw | bool }}"
+    category: "{{ pxeboot_chntpw_category | trim }}"
+    firmware: [bios]
+    recipe: sanboot
+    url: "{{ pxeboot_chntpw_url }}"
+    checksum: "{{ pxeboot_chntpw_checksum }}"
+    path: "chntpw/{{ pxeboot_chntpw_version }}"
+    archived_file: "cd{{ pxeboot_chntpw_version }}.iso"
+    files:
+      - "chntpw/{{ pxeboot_chntpw_version }}/cd{{ pxeboot_chntpw_version }}.iso"
+  - id: elcomsoft
+    label: Elcomsoft System Recovery
+    version: "{{ pxeboot_elcomsoft_version }}"
+    enabled: "{{ pxeboot_elcomsoft | bool }}"
+    category: "{{ pxeboot_elcomsoft_category | trim }}"
+    firmware: [bios, uefi]
+    recipe: winpe
+    file: "{{ pxeboot_elcomsoft_file }}"
+    url: "{{ pxeboot_elcomsoft_url }}"
+    checksum: "{{ pxeboot_elcomsoft_checksum }}"
+    path: "elcomsoft/{{ pxeboot_elcomsoft_version }}"
+    # Most Windows PE media have the filesystem UDF, others ISO 9660
+    fstype: auto
+    files:
+      - "elcomsoft/{{ pxeboot_elcomsoft_version }}/wimboot"
+      - "elcomsoft/{{ pxeboot_elcomsoft_version }}/bcd"
+      - "elcomsoft/{{ pxeboot_elcomsoft_version }}/boot.sdi"
+      - "elcomsoft/{{ pxeboot_elcomsoft_version }}/media/sources/boot.wim"
+  - id: acronis
+    label: Acronis True Image
+    version: "{{ pxeboot_acronis_version }}"
+    enabled: "{{ pxeboot_acronis | bool }}"
+    category: "{{ pxeboot_acronis_category | trim }}"
+    firmware: [bios, uefi]
+    recipe: acronis
+    file: "{{ pxeboot_acronis_file }}"
+    url: "{{ pxeboot_acronis_url }}"
+    checksum: "{{ pxeboot_acronis_checksum }}"
+    path: "acronis/{{ pxeboot_acronis_version }}"
+    # The same as in bootwiz.cfg on the medium. The boot loader of the medium also sets a graphics mode, which vga does
+    # here. Without it, BIOS clients whose graphics card has no driver in the kernel end at a BusyBox prompt.
+    kernel_args: "nouveau=off force_modules=usbhid quiet vga=791 {{ pxeboot_acronis_kernel_args }}"
+    files:
+      - "acronis/{{ pxeboot_acronis_version }}/kernel"
+      - "acronis/{{ pxeboot_acronis_version }}/initrd1"
+      - "acronis/{{ pxeboot_acronis_version }}/initrd2"
+  - id: shredos
+    label: ShredOS
+    version: "{{ pxeboot_shredos_version }}"
+    enabled: "{{ pxeboot_shredos | bool }}"
+    category: "{{ pxeboot_shredos_category | trim }}"
+    firmware: [bios, uefi]
+    recipe: live
+    url: "{{ pxeboot_shredos_url }}"
+    checksum: "{{ pxeboot_shredos_checksum }}"
+    path: "shredos/{{ pxeboot_shredos_version }}"
+    kernel: boot/bzImage
+    # The system does not fit in the root file system in memory at its default size on a client with 2 GB
+    kernel_args: "console=tty3 loglevel=3 initramfs_options=size=80% {{ pxeboot_shredos_kernel_args }}"
+    files:
+      - "shredos/{{ pxeboot_shredos_version }}/media/boot/bzImage"
+
+# The program in the live system loads these, because the network client has no CD to read them from
+pxeboot_ophcrack_tables:
+  - markovI.dat
+  - pattern.xml
+  - table0.bin
+  - table0.index
+  - table0.start
+  - table1.bin
+  - table1.index
+  - table1.start
+  - table2.bin
+  - table2.index
+  - table2.start
+  - tablesInfo.xml
 
 pxeboot_images_enabled: "{{ pxeboot_images | selectattr('enabled') | list }}"
 
@@ -264,6 +494,10 @@ pxeboot_menu: >-
   {%- set _ = menu.append({'id': 'category_' ~ loop.index, 'name': name, 'images': images}) -%}
   {%- endfor -%}
   {{ menu }}
+
+# BIOS clients need a copy of the submenu Custom in the language of PXELINUX
+pxeboot_custom_bios: "{{ pxeboot_custom | bool and pxeboot_bios_enabled | bool }}"
+pxeboot_custom_script: /usr/local/sbin/pxeboot-custom-menu
 
 pxeboot_images_uncategorized: "{{ pxeboot_images_enabled | selectattr('category', 'equalto', '') | list }}"
 
@@ -278,6 +512,8 @@ pxeboot_firewall_ports: >-
 
 pxeboot_tftp_files: >-
   {{ ['autoexec.ipxe']
+     + (['custom.ipxe'] if pxeboot_custom | bool else [])
+     + (['pxelinux.cfg/custom.ipxe'] if pxeboot_custom_bios else [])
      + (['menu.png'] if pxeboot_menu_background | length > 0 else [])
      + ((pxeboot_bios_files | map('basename') | list + ['pxelinux.cfg/default', 'ipxe.lkrn'])
         if pxeboot_bios_enabled | bool else [])

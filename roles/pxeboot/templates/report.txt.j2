@@ -37,6 +37,10 @@ Boot menu
   - {{ image.label }} {{ image.version }}
 {% endfor %}
 {% endfor %}
+{% if pxeboot_custom | bool %}
+Custom
+  - your own entries in {{ pxeboot_tftp_root }}/custom.ipxe
+{% endif %}
 {% for image in pxeboot_images_uncategorized %}
 {{ image.label }} {{ image.version }}
 {% endfor %}

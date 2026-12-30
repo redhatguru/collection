@@ -1,0 +1,6 @@
+{% set url = pxeboot_image_url ~ '/' ~ image.path %}
+imgfree
+kernel {{ url }}/media/boot/bzImage initrd=rootfs.gz rw root=/dev/null vga=normal autologin {{ pxeboot_ophcrack_kernel_args }} || goto failed
+initrd --name rootfs.gz {{ url }}/media/boot/rootfs.gz || goto failed
+initrd --name local.sh {{ url }}/local.sh /etc/init.d/local.sh mode=755 || goto failed
+boot || goto failed

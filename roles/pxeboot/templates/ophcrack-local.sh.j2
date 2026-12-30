@@ -1,0 +1,19 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# Replaces /etc/init.d/local.sh of the live system. The original only mounts the disks and the CD, and a network client has no
+# CD with the tables. They do not fit in the initrd either: this 32-bit kernel takes at most 448 MB.
+. /etc/init.d/rc.functions
+
+url={{ pxeboot_image_url }}/{{ pxeboot_image.path }}/media/tables/vista_proba_free
+tables=/media/pxeboot/tables/vista_proba_free
+
+echo "Loading the tables of ophcrack from the network..."
+mkdir -p $tables
+for file in {{ pxeboot_ophcrack_tables | join(' ') }}
+do
+	wget -q -O $tables/$file $url/$file || echo "Loading $file failed."
+done
+
+delay=$(cat /sys/module/usb_storage/parameters/delay_use)
+sleep $(($delay + 1))
+/sbin/automount

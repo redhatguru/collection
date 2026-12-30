@@ -1,0 +1,6 @@
+{% set url = pxeboot_image_url ~ '/' ~ image.path %}
+imgfree
+kernel {{ url }}/kernel initrd=initrd {{ image.kernel_args | trim }} || goto failed
+initrd --name initrd {{ url }}/initrd1 || goto failed
+initrd --name extra {{ url }}/initrd2 || goto failed
+boot || goto failed

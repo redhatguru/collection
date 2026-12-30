@@ -1,0 +1,71 @@
+---
+- name: "ALL | Ensure the file for your own menu entries exists"
+  ansible.builtin.template:
+    src: custom.ipxe.j2
+    dest: "{{ pxeboot_tftp_root }}/custom.ipxe"
+    owner: root
+    group: root
+    mode: "0644"
+    force: false
+  become: true
+  when: pxeboot_custom | bool
+
+- name: "ALL | Ensure the directory for the files of your own menu entries exists"
+  ansible.builtin.file:
+    path: "{{ pxeboot_image_dir }}/custom"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  become: true
+  when: pxeboot_custom | bool
+
+- name: "ALL | Ensure the script that makes the submenu for BIOS clients exists"
+  ansible.builtin.template:
+    src: custom-menu.sh.j2
+    dest: "{{ pxeboot_custom_script }}"
+    owner: root
+    group: root
+    mode: "0755"
+  register: pxeboot_custom_program
+  become: true
+  when: pxeboot_custom_bios
+
+- name: "ALL | Ensure your own menu entries are in the menu for BIOS clients"
+  # No module makes a menu from a file on the server. The script reports what it changed.
+  ansible.builtin.command:
+    cmd: "{{ pxeboot_custom_script }}"
+  register: pxeboot_custom_result
+  changed_when: "'changed' in pxeboot_custom_result.stdout"
+  become: true
+  when: pxeboot_custom_bios
+
+- name: "ALL | Ensure the service that watches your own menu entries exists"
+  ansible.builtin.template:
+    src: custom-menu.service.j2
+    dest: /etc/systemd/system/pxeboot-custom-menu.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: pxeboot_custom_unit
+  become: true
+  when: pxeboot_custom_bios
+
+- name: "ALL | Look up the service that watches your own menu entries"
+  ansible.builtin.stat:
+    path: /etc/systemd/system/pxeboot-custom-menu.service
+    get_checksum: false
+  register: pxeboot_custom_service
+  become: true
+
+- name: "ALL | Ensure a change of your own menu entries reaches BIOS clients"
+  ansible.builtin.systemd:
+    name: pxeboot-custom-menu
+    state: "{{ 'stopped' if not pxeboot_custom_bios else 'restarted' if pxeboot_custom_changed else 'started' }}"
+    enabled: "{{ pxeboot_custom_bios }}"
+    daemon_reload: "{{ pxeboot_custom_unit is changed }}"
+  vars:
+    pxeboot_custom_changed: "{{ pxeboot_custom_unit is changed or pxeboot_custom_program is changed }}"
+  become: true
+  # In a dry run the service may not exist yet.
+  when: pxeboot_custom_service.stat.exists

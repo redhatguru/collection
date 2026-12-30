@@ -60,16 +60,34 @@
   ansible.builtin.assert:
     that: >-
       pxeboot_http_enabled | bool
-      or pxeboot_images_enabled | rejectattr('id', 'equalto', 'memtest') | list | length == 0
-    fail_msg: Only Memtest86+ can be loaded over TFTP. Set pxeboot_http_enabled to true for the other images.
+      or (not pxeboot_custom | bool
+          and pxeboot_images_enabled | rejectattr('id', 'equalto', 'memtest') | list | length == 0)
+    fail_msg: Only Memtest86+ can be loaded over TFTP. Set pxeboot_http_enabled to true for the other images and for pxeboot_custom.
     quiet: true
 
-- name: "ALL | Ensure BIOS support is enabled for Ultimate Boot CD"
+- name: "ALL | Ensure BIOS support is enabled for the images that need it"
   ansible.builtin.assert:
     that: pxeboot_bios_enabled | bool
-    fail_msg: Ultimate Boot CD does not support UEFI. Set pxeboot_bios_enabled to true, or pxeboot_ultimatebootcd to false.
+    fail_msg: >-
+      {{ item.label }} does not support UEFI. Set pxeboot_bios_enabled to true, or pxeboot_{{ item.id }} to false.
     quiet: true
-  when: pxeboot_ultimatebootcd | bool
+  loop: "{{ pxeboot_images_enabled | rejectattr('firmware', 'contains', 'uefi') | list }}"
+  loop_control:
+    label: "{{ item.label }}"
+
+- name: "ALL | Ensure the version and the source of every enabled image are known"
+  ansible.builtin.assert:
+    that:
+      - item.version | length > 0
+      - item.file | default('') | length > 0 or (item.url | length > 0 and (item.checksum | length > 0 or item.checksum_optional | default(false)))
+    fail_msg: >-
+      {{ item.label }} has no default for everything. Set pxeboot_{{ item.id }}_version, and
+      {{ 'pxeboot_' ~ item.id ~ '_file or ' if item.file is defined else '' }}both pxeboot_{{ item.id }}_url and
+      pxeboot_{{ item.id }}_checksum.
+    quiet: true
+  loop: "{{ pxeboot_images_enabled | selectattr('checksum', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.label }}"
 
 - name: "RHEL | Ensure wimlib is available for Hiren's BootCD PE"
   ansible.builtin.assert:

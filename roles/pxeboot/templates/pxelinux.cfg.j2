@@ -70,8 +70,20 @@ LABEL {{ category.id }}_back
   MENU EXIT
 MENU END
 {% endfor %}
+{% if pxeboot_custom | bool %}
+MENU BEGIN custom
+MENU LABEL {{ '^' if pxeboot_menu | length < 9 else '' }}{{ pxeboot_menu | length + 1 }}. Custom
+MENU TITLE {{ pxeboot_menu_title }} - Custom
+{{ space() -}}
+INCLUDE pxelinux.cfg/custom.cfg
+MENU SEPARATOR
+LABEL custom_back
+  MENU LABEL ^B. Back
+  MENU EXIT
+MENU END
+{% endif %}
 {% for image in pxeboot_images_uncategorized %}
-{{ entry(image.id, pxeboot_menu | length + loop.index, image.label ~ ' ' ~ image.version) -}}
+{{ entry(image.id, pxeboot_menu | length + pxeboot_custom | bool | int + loop.index, image.label ~ ' ' ~ image.version) -}}
 {% endfor %}
 MENU SEPARATOR
 {{ entry('local', 'L', 'Boot from the local disk') -}}

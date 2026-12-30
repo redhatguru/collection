@@ -67,11 +67,23 @@
     - almalinux9
     - kali
     - parrot
+    - caine
     - systemrescue
     - clonezilla
     - rescuezilla
+    - redorescue
+    - gparted
     - proxmox
     - ultimatebootcd
+    - supergrub
+    - rescatux
+    - kaspersky
+    - drweb
+    - ophcrack
+    - chntpw
+    - elcomsoft
+    - acronis
+    - shredos
 
 - name: "ALL | Set up the share for the programs of Hiren's BootCD PE"
   ansible.builtin.import_tasks: share.yml
@@ -97,11 +109,23 @@
     - almalinux9
     - kali
     - parrot
+    - caine
     - systemrescue
     - clonezilla
     - rescuezilla
+    - redorescue
+    - gparted
     - proxmox
     - ultimatebootcd
+    - supergrub
+    - rescatux
+    - kaspersky
+    - drweb
+    - ophcrack
+    - chntpw
+    - elcomsoft
+    - acronis
+    - shredos
 
 - name: "ALL | Verify that the server offers what is enabled"
   ansible.builtin.import_tasks: verify.yml

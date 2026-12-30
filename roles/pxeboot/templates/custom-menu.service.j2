@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Copy your own entries of the PXE boot menu to the menu for BIOS clients
+
+[Service]
+ExecStart={{ pxeboot_custom_script }} --watch
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

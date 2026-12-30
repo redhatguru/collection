@@ -1,5 +1,5 @@
 ---
-# Example playbook for the pxeboot role: every boot image, with the DHCP server that the network already has.
+# Example playbook for the pxeboot role: every boot image with a public download, with the DHCP server that the network already has.
 #
 # Inventory:
 #   [pxe_server]
@@ -14,6 +14,9 @@
         name: redhatguru.general.pxeboot
       vars:
         pxeboot_dhcp: false
+
+        # A submenu for your own entries, in /var/lib/tftpboot/custom.ipxe on the server
+        pxeboot_custom: true
 
         # Images with the same category share a submenu
         pxeboot_ubuntu: true
@@ -56,8 +59,48 @@
         pxeboot_rescuezilla: true
         pxeboot_rescuezilla_category: Disk Utilities
 
+        pxeboot_redorescue: true
+        pxeboot_redorescue_category: Disk Utilities
+
+        pxeboot_gparted: true
+        pxeboot_gparted_category: Disk Utilities
+
         pxeboot_proxmox: true
         pxeboot_proxmox_category: Hypervisor
 
         pxeboot_ultimatebootcd: true
         pxeboot_ultimatebootcd_category: Troubleshooting
+
+        pxeboot_supergrub: true
+        pxeboot_supergrub_category: Troubleshooting
+
+        pxeboot_rescatux: true
+        pxeboot_rescatux_category: Troubleshooting
+
+        pxeboot_caine: true
+        pxeboot_caine_category: Cybersecurity
+
+        # These two change Windows passwords, and ShredOS erases disks. Enable them only where every client may do that.
+        pxeboot_ophcrack: true
+        pxeboot_ophcrack_category: Password Removal
+
+        pxeboot_chntpw: true
+        pxeboot_chntpw_category: Password Removal
+
+        pxeboot_shredos: true
+        pxeboot_shredos_category: Disk Utilities
+
+        pxeboot_kaspersky: true
+        pxeboot_kaspersky_category: Antivirus
+
+        pxeboot_drweb: true
+        pxeboot_drweb_category: Antivirus
+
+        # Your own copy of a commercial program, on the Ansible controller
+        # pxeboot_elcomsoft: true
+        # pxeboot_elcomsoft_version: "7.2.628"
+        # pxeboot_elcomsoft_file: ~/iso/elcomsoft-system-recovery.iso
+
+        # pxeboot_acronis: true
+        # pxeboot_acronis_version: "2024"
+        # pxeboot_acronis_file: ~/iso/acronis-true-image.iso
