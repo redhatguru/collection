@@ -1,0 +1,52 @@
+#!ipxe
+# Your own entries for the PXE boot menu. Ansible creates this file once and never changes it afterwards.
+# Clients load it from the server every time, so a change works within a few seconds.
+#
+# An entry has two parts with the same name, here 'example':
+#   1. a line in the menu:   item --key 1 example 1. My own image
+#   2. what it starts:       a block that begins with :example
+# Put your files in {{ pxeboot_image_dir }}/custom. Clients find them at ${custom_url}.
+# The names menu, back and failed are taken. All commands: https://ipxe.org/cmd
+
+:menu
+menu ${custom_title}
+item --gap
+item --gap
+item --gap
+item --gap
+# Your lines in the menu
+# item --key 1 example 1. My own image
+# item --key 2 example_iso 2. My own ISO file
+item --gap
+item --key b back B. Back
+choose custom_choice || goto back
+# Messages start at the top of the screen, so move them below the header
+echo
+echo
+echo
+echo
+echo
+echo
+echo
+goto ${custom_choice} || goto failed
+
+:back
+exit 0
+
+# Your blocks. Remove the '# ' in front of the lines to use an example.
+
+# A Linux system with a kernel and an initrd
+# :example
+# imgfree
+# kernel ${custom_url}/example/vmlinuz initrd=initrd.img || goto failed
+# initrd --name initrd.img ${custom_url}/example/initrd.img || goto failed
+# boot || goto failed
+
+# An ISO file. This only works with small systems that do not look for their CD after the start.
+# :example_iso
+# sanboot --no-describe ${custom_url}/example.iso || goto failed
+
+:failed
+echo Starting ${custom_choice} failed.
+prompt --timeout 30000 Press a key to return to the menu. ||
+exit 0

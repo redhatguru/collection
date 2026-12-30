@@ -168,3 +168,19 @@ releases:
       release_summary: The pxeboot role offers the Proxmox VE installer.
       minor_changes:
         - pxeboot - Add the Proxmox VE installer, in the new category Hypervisor.
+  3.3.0:
+    release_date: '2026-12-30'
+    changes:
+      release_summary: The pxeboot role offers twelve more images, for antivirus, password removal, backup, disks, forensics and boot repair.
+      minor_changes:
+        - pxeboot - Add Kaspersky Rescue Disk, in the new category Antivirus. Its checksum is optional, because Kaspersky replaces the download often and publishes no checksum.
+        - pxeboot - Add Dr.Web LiveDisk, in the category Antivirus. A later run downloads the ISO file again when Dr.Web has a newer one.
+        - pxeboot - Add GParted Live and Redo Rescue, in the category Disk Utilities.
+        - pxeboot - Add Super GRUB2 Disk and Rescatux, in the category Troubleshooting.
+        - pxeboot - Add CAINE, in the category Cybersecurity.
+        - pxeboot - Add ophcrack and chntpw, for BIOS clients, in the new category Password Removal.
+        - pxeboot - Add ShredOS, in the category Disk Utilities.
+        - pxeboot - Start your own copy of Elcomsoft System Recovery and of Acronis True Image.
+        - pxeboot - Add a variable that ends in _file for each of these and for Kaspersky Rescue Disk, to copy an ISO file from the Ansible controller.
+        - pxeboot - Add the submenu Custom for your own menu entries. The role creates its file once and never changes it.
+        - pxeboot - Stop when an enabled image has no version, or no file and no download with a checksum.

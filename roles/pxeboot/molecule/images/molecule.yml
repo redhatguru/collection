@@ -1,7 +1,8 @@
 ---
-# Every boot image. Downloads about 38 GB per server. Set PXEBOOT_TEST_MIRROR to the URL of a directory to download the
-# large files only once. It holds the nine ISO files under their original names, and the images directories of the
-# installers as rocky10/images, rocky9/images, almalinux10/images and almalinux9/images.
+# Every boot image with a fixed public download. Downloads about 47 GB per server. Set PXEBOOT_TEST_MIRROR to the URL of a
+# directory to download the large files only once. It holds the ISO files, and the zip file of chntpw, under their original
+# names, and the images directories of the installers as rocky10/images, rocky9/images, almalinux10/images and
+# almalinux9/images.
 dependency:
   name: galaxy
 driver:
@@ -48,21 +49,23 @@ provisioner:
         pxeboot_test_ip: 10.77.10.11
         pxeboot_test_all_images: true
         pxeboot_test_menu:
-          - {name: Cybersecurity, images: [kali, parrot]}
-          - {name: Disk Utilities, images: [clonezilla, rescuezilla]}
+          - {name: Cybersecurity, images: [kali, parrot, caine]}
+          - {name: Disk Utilities, images: [clonezilla, rescuezilla, redorescue, gparted, shredos]}
           - {name: Hypervisor, images: [proxmox]}
           - {name: Operating Systems, images: [ubuntu, ubuntu2404, rocky10, rocky9, almalinux10, almalinux9]}
-          - {name: Troubleshooting, images: [memtest, hirens, systemrescue, ultimatebootcd]}
+          - {name: Password Removal, images: [ophcrack, chntpw]}
+          - {name: Troubleshooting, images: [memtest, hirens, systemrescue, ultimatebootcd, supergrub, rescatux]}
         pxeboot_test_main_menu: []
       pxeboot-images-rocky:
         pxeboot_test_ip: 10.77.10.12
         pxeboot_test_all_images: true
         pxeboot_test_menu:
-          - {name: Cybersecurity, images: [kali, parrot]}
-          - {name: Disk Utilities, images: [clonezilla, rescuezilla]}
+          - {name: Cybersecurity, images: [kali, parrot, caine]}
+          - {name: Disk Utilities, images: [clonezilla, rescuezilla, redorescue, gparted, shredos]}
           - {name: Hypervisor, images: [proxmox]}
           - {name: Operating Systems, images: [ubuntu, ubuntu2404, rocky10, rocky9, almalinux10, almalinux9]}
-          - {name: Troubleshooting, images: [memtest, hirens, systemrescue, ultimatebootcd]}
+          - {name: Password Removal, images: [ophcrack, chntpw]}
+          - {name: Troubleshooting, images: [memtest, hirens, systemrescue, ultimatebootcd, supergrub, rescatux]}
         pxeboot_test_main_menu: []
 verifier:
   name: ansible

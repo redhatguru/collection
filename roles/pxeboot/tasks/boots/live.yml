@@ -13,11 +13,22 @@
   # A dry run cannot download into a directory that it only would have created.
   when: not (ansible_check_mode and pxeboot_live_directory is changed)
   block:
+    - name: "ALL | Copy the live system from the controller"
+      ansible.builtin.copy:
+        src: "{{ pxeboot_image.file }}"
+        dest: "{{ pxeboot_image_dir }}/{{ pxeboot_image.path }}/{{ pxeboot_image.id }}.iso"
+        owner: root
+        group: root
+        mode: "0644"
+      register: pxeboot_live_copy
+      become: true
+      when: pxeboot_image.file | default('') | length > 0
+
     - name: "ALL | Download the live system"
       ansible.builtin.get_url:
         url: "{{ pxeboot_image.url }}"
         dest: "{{ pxeboot_image_dir }}/{{ pxeboot_image.path }}/{{ pxeboot_image.id }}.iso"
-        checksum: "{{ pxeboot_image.checksum }}"
+        checksum: "{{ pxeboot_image.checksum | default(omit, true) }}"
         # The default is the home directory of the user, which may not have room for the image.
         tmp_dest: "{{ pxeboot_image_dir }}/{{ pxeboot_image.path }}"
         timeout: 60
@@ -29,6 +40,7 @@
       retries: 3
       delay: 10
       become: true
+      when: pxeboot_image.file | default('') | length == 0
 
     - name: "ALL | Ensure a replaced medium of the live system is no longer mounted"
       # The mount keeps the old file open, and the next task leaves an existing mount alone. A handler would run too late.
@@ -36,13 +48,13 @@
         path: "{{ pxeboot_image_dir }}/{{ pxeboot_image.path }}/media"
         state: unmounted
       become: true
-      when: pxeboot_live_iso is changed  # noqa: no-handler
+      when: pxeboot_live_iso is changed or pxeboot_live_copy is changed  # noqa: no-handler
 
     - name: "ALL | Ensure the medium of the live system is mounted"
       ansible.posix.mount:
         src: "{{ pxeboot_image_dir }}/{{ pxeboot_image.path }}/{{ pxeboot_image.id }}.iso"
         path: "{{ pxeboot_image_dir }}/{{ pxeboot_image.path }}/media"
-        fstype: iso9660
+        fstype: "{{ pxeboot_image.fstype | default('iso9660') }}"
         opts: >-
           loop,ro,nofail{{ ',context=system_u:object_r:public_content_t:s0'
           if ansible_facts['selinux']['status'] | default('disabled') == 'enabled' else '' }}

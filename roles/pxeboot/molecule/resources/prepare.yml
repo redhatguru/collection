@@ -32,7 +32,7 @@
       when: pxeboot_raw_uname.rc == 0 and pxeboot_raw_uname.stdout | trim == "Linux"
 
 - name: Make room for the images
-  hosts: pxeboot-images-ubuntu
+  hosts: pxeboot-images-ubuntu:pxeboot-rescue-ubuntu
   gather_facts: false
   become: true
   tasks:
@@ -42,3 +42,84 @@
         lv: ubuntu-lv
         size: "100%VG"
         resizefs: true
+
+- name: Make a stand-in for the images without a public download
+  hosts: pxeboot-rescue-ubuntu:pxeboot-rescue-rocky
+  gather_facts: true
+  become: true
+  tasks:
+    - name: Install EPEL for pycdlib
+      ansible.builtin.dnf:
+        name: epel-release
+        state: present
+      when: ansible_facts['os_family'] == 'RedHat'
+
+    - name: Install the program that makes the ISO file
+      ansible.builtin.package:
+        name: python3-pycdlib
+        state: present
+        update_cache: true
+
+    - name: Create the directories of the stand-in
+      ansible.builtin.file:
+        path: "/var/tmp/molecule-standin/{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop: [Boot, EFI/Boot, sources]
+
+    - name: Create the files of the stand-in
+      ansible.builtin.copy:
+        content: "Not a real image\n"
+        dest: "/var/tmp/molecule-standin/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - bootmgr
+        - dat10.dat
+        - dat11.dat
+        - dat12.dat
+        - Boot/BCD
+        - Boot/boot.sdi
+        - EFI/Boot/bootx64.efi
+        - sources/boot.wim
+
+    - name: Create the boot configuration of Acronis True Image on the stand-in
+      ansible.builtin.copy:
+        content: |
+          [C1]
+          INITRD dat3.dat dat4.dat
+          KERNEL dat2.dat nouveau=off  force_modules=usbhid quiet
+          [C3]
+          INITRD dat11.dat dat12.dat
+          KERNEL dat10.dat nouveau=off  force_modules=usbhid quiet
+          [C4]
+          INITRD dat15.dat dat16.dat
+          KERNEL dat14.dat product=system_report nouveau=off force_modules=usbhid quiet
+        dest: /var/tmp/molecule-standin/bootwiz.cfg
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Create the ISO file of the stand-in
+      community.general.iso_create:
+        src_files:
+          - /var/tmp/molecule-standin/bootmgr
+          - /var/tmp/molecule-standin/bootwiz.cfg
+          - /var/tmp/molecule-standin/dat10.dat
+          - /var/tmp/molecule-standin/dat11.dat
+          - /var/tmp/molecule-standin/dat12.dat
+          - /var/tmp/molecule-standin/Boot
+          - /var/tmp/molecule-standin/EFI
+          - /var/tmp/molecule-standin/sources
+        dest_iso: /var/tmp/molecule-standin.iso
+        interchange_level: 3
+        rock_ridge: "1.09"
+
+    - name: Keep a copy of the stand-in on the controller
+      ansible.builtin.fetch:
+        src: /var/tmp/molecule-standin.iso
+        dest: "{{ pxeboot_test_standin }}"
+        flat: true

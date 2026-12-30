@@ -3,9 +3,10 @@ pxeboot
 
 Sets up a PXE server that starts computers from the network, with one menu for legacy BIOS and UEFI clients. You choose
 with variables what the menu offers: Ubuntu, Rocky Linux, AlmaLinux, Kali Linux, Parrot Security, Memtest86+, Hiren's
-BootCD PE, SystemRescue, Ultimate Boot CD, Clonezilla, Rescuezilla and Proxmox VE. The role works with the DHCP server
-you already have, or runs one itself. It ends with a report that tells what is installed and which options your DHCP
-server needs.
+BootCD PE, SystemRescue, Ultimate Boot CD, Clonezilla, Rescuezilla, Redo Rescue, GParted Live, Proxmox VE, Super GRUB2
+Disk, Rescatux, CAINE, Kaspersky Rescue Disk, Dr.Web LiveDisk, ophcrack, chntpw and ShredOS. It also starts your own
+copy of Elcomsoft System Recovery and Acronis True Image. The role works with the DHCP server you already have, or runs
+one itself. It ends with a report that tells what is installed and which options your DHCP server needs.
 
 Everything optional is off by default. A run without variables sets up the bootloaders and an empty menu.
 
@@ -14,6 +15,7 @@ Everything optional is off by default. A run without variables sets up the bootl
 - [Quick start](#quick-start)
 - [Choose the boot images](#choose-the-boot-images)
 - [Group the menu in categories](#group-the-menu-in-categories)
+- [Add your own menu entries](#add-your-own-menu-entries)
 - [Change the look of the menu](#change-the-look-of-the-menu)
 - [Choose the DHCP mode](#choose-the-dhcp-mode)
 - [Configure an external DHCP server](#configure-an-external-dhcp-server)
@@ -61,11 +63,22 @@ Requirements
 | Rocky Linux and AlmaLinux 10 | 0.9 GB each | 4 GB, and an x86-64-v3 processor, see [Rocky Linux and AlmaLinux](#rocky-linux-and-almalinux) |
 | Kali Linux | 0.1 GB | 2 GB |
 | Parrot Security Live | 7.8 GB | 12 GB, because the whole filesystem is kept in memory |
+| CAINE | 5.1 GB | 8 GB, because the ISO file is kept in memory |
 | SystemRescue | 1.5 GB | 4 GB |
 | Clonezilla Live | 0.5 GB | 2 GB |
 | Rescuezilla | 1.7 GB | 4 GB |
+| Redo Rescue | 1.0 GB | 2 GB |
+| GParted Live | 0.7 GB | 2 GB |
 | Proxmox VE | 1.8 GB | 8 GB, because the ISO file is kept in memory. BIOS clients can do with 6 GB. |
 | Ultimate Boot CD | 0.8 GB | 1 GB |
+| Super GRUB2 Disk | 25 MB | 1 GB |
+| Rescatux | 0.7 GB | 2 GB |
+| Kaspersky Rescue Disk | 1.1 GB | 4 GB, because the ISO file is kept in memory |
+| Dr.Web LiveDisk | 0.9 GB | 4 GB, because the ISO file is kept in memory |
+| ophcrack | 0.7 GB | 2 GB, because the tables are kept in memory |
+| chntpw | 36 MB | 512 MB |
+| ShredOS | 0.4 GB | 2 GB |
+| Your own images | the size of the ISO file | Elcomsoft System Recovery was tested with 4 GB and Acronis True Image with 2 GB |
 
 The role replaces `/etc/dnsmasq.conf` and `/etc/nginx/nginx.conf`. Do not use it on a host where dnsmasq or nginx has
 another task. In `/etc/samba/smb.conf` it only manages a block of its own.
@@ -146,8 +159,19 @@ Choose the boot images
 | `pxeboot_systemrescue` | [SystemRescue](https://www.system-rescue.org/) | yes | yes | The same as Parrot Security |
 | `pxeboot_clonezilla` | [Clonezilla](https://clonezilla.org/) live | yes | yes | The same as Parrot Security |
 | `pxeboot_rescuezilla` | [Rescuezilla](https://rescuezilla.com/) | yes | yes | Kernel and initrd, which download the ISO file into memory |
+| `pxeboot_redorescue` | [Redo Rescue](https://redorescue.com/) | yes | yes | Kernel and initrd, which load the filesystem over HTTP |
+| `pxeboot_gparted` | [GParted Live](https://gparted.org/livecd.php) | yes | yes | Kernel and initrd, which load the filesystem over HTTP |
 | `pxeboot_proxmox` | [Proxmox VE](https://www.proxmox.com/en/products/proxmox-virtual-environment/overview) installer | yes | yes | Kernel and initrd, with the ISO file added to the initrd |
 | `pxeboot_ultimatebootcd` | [Ultimate Boot CD](https://www.ultimatebootcd.com/) | yes | no | iPXE offers the ISO file as a network CD-ROM drive |
+| `pxeboot_supergrub` | [Super GRUB2 Disk](https://www.supergrubdisk.org/) | yes | yes | The same as Ultimate Boot CD |
+| `pxeboot_rescatux` | [Rescatux](https://www.supergrubdisk.org/rescatux/) | yes | yes | Kernel and initrd, which load the filesystem over HTTP |
+| `pxeboot_kaspersky` | [Kaspersky Rescue Disk](https://www.kaspersky.com/downloads/free-rescue-disk) | yes | yes | Kernel and initrd, which download the ISO file into memory. Downloaded without a checksum, see [Kaspersky Rescue Disk](#kaspersky-rescue-disk). |
+| `pxeboot_drweb` | [Dr.Web LiveDisk](https://free.drweb.com/aid_admin/) | yes | yes | Kernel and initrd, with the ISO file added to the initrd. See [Dr.Web LiveDisk](#drweb-livedisk). |
+| `pxeboot_ophcrack` | [ophcrack](https://ophcrack.sourceforge.io/) | yes | no | Kernel and initrd, which load the tables into memory |
+| `pxeboot_chntpw` | [chntpw](https://pogostick.net/~pnh/ntpasswd/) | yes | no | The same as Ultimate Boot CD |
+| `pxeboot_shredos` | [ShredOS](https://github.com/PartialVolume/shredos.x86_64) with nwipe | yes | yes | One kernel that holds everything |
+| `pxeboot_elcomsoft` | [Elcomsoft System Recovery](https://www.elcomsoft.com/esr.html) | yes | yes | [Your own ISO file](#images-of-your-own), with wimboot |
+| `pxeboot_acronis` | [Acronis True Image](https://www.acronis.com/) | yes | yes | Your own ISO file. Kernel and initrd, which hold everything. |
 
 Set a variable to `true` to add an image, and to `false` to remove it from the menu. Removing an image from the menu does
 not delete its files, see [Operation](#operation).
@@ -232,9 +256,76 @@ often block it. The role then stops before it changes anything, and leaves your 
 remove the line `install udf /bin/true`, `install udf /bin/false` or `blacklist udf` from the files in `/etc/modprobe.d`,
 and from whatever put it there. Otherwise the line comes back, and the medium is not mounted after a restart.
 
+### Images of your own
+
+These programs are commercial, so the role has no download for them. Point it to your own ISO file on the Ansible
+controller, the computer that you run the playbook on. The version is free text for the menu:
+
+```yaml
+pxeboot_elcomsoft: true
+pxeboot_elcomsoft_version: "7.2.628"
+pxeboot_elcomsoft_file: /Users/me/iso/elcomsoft-system-recovery.iso
+
+pxeboot_acronis: true
+pxeboot_acronis_version: "2024"
+pxeboot_acronis_file: /Users/me/iso/acronis-true-image.iso
+```
+
+Or on the command line: `-e pxeboot_acronis_file=/Users/me/iso/acronis-true-image.iso`. The role copies the file to the server,
+and copies it again when it changes. The home directory of the SSH user on the server needs room for it during the copy.
+
+The other way is a download, with a checksum. A location that starts with `file://` is a file that is already on the server:
+
+```yaml
+pxeboot_acronis: true
+pxeboot_acronis_version: "2024"
+pxeboot_acronis_url: "http://mirror.example.com/iso/acronis-true-image.iso"
+pxeboot_acronis_checksum: "sha256:<checksum of the ISO file>"
+```
+
+| Image | Where the file comes from |
+| --- | --- |
+| `pxeboot_elcomsoft` | The program makes an ISO file with your licence. |
+| `pxeboot_acronis` | The Rescue Media Builder of the program. Choose the medium based on Linux, not the one based on Windows PE or WinRE. It has the file `bootwiz.cfg`, which tells the role what to start. |
+
+- The Windows PE media have to hold `sources/boot.wim`, `boot/bcd` and `boot/boot.sdi`, as the media of Microsoft do.
+- After a network boot of Windows PE there is no medium, so everything next to `boot.wim` is missing. Elcomsoft System
+  Recovery keeps its licence there, in `license.key`: it starts, and then says that the program is not registered. Use a USB
+  drive for it, or ask Elcomsoft for a way to use your licence over the network.
+- Most Windows PE media have the filesystem UDF. When the server blocks the kernel module `udf`, see
+  [Hiren's BootCD PE](#hirens-bootcd-pe).
+
+### Kaspersky Rescue Disk
+
+The role downloads the ISO file from Kaspersky. Kaspersky replaces that file often, to add the latest signatures, and
+publishes no checksum for it. This is therefore the only image that the role downloads without a check of its checksum: it
+relies on HTTPS alone. Set `pxeboot_kaspersky_checksum` to the checksum of a file that you trust to have that check, or
+`pxeboot_kaspersky_file` to use a copy on the Ansible controller.
+
+A later run keeps the file that is there. For a newer one, remove `images/kaspersky/26/kaspersky.iso` under
+`pxeboot_http_root`, and run the role again. The client can also update the signatures itself when it has internet access.
+
+### Dr.Web LiveDisk
+
+Dr.Web replaces the ISO file every day, to add the latest signatures, and publishes the MD5 checksum of the current file next
+to it. The role checks the file against that checksum. A later run therefore downloads the file again (0.9 GB) when there is
+a newer one. To stay with the file that you have, set `pxeboot_drweb_checksum` to its checksum.
+
+### Password removal and disk erasure
+
+ophcrack and chntpw change or reveal passwords of Windows accounts, and ShredOS erases disks. Everybody who can start a
+computer from this server can use them, so only enable them in a network where that is acceptable. ShredOS erases nothing
+until you select a disk and confirm it. Do not add the kernel argument `nwipe_options="--autonuke"`: it erases every
+disk of each client that starts the entry, without a question.
+
+ophcrack and chntpw are from 2013 and 2014. They have no drivers for recent hardware, such as NVMe disks in ophcrack. ophcrack
+loads its tables with the network card `eth0`, and has drivers for few cards. It cracks passwords of local accounts, not of
+Microsoft accounts, and does not know the encryption of the password database since Windows 10 version 1607.
+
 ### Licences
 
-The role downloads every image from the project itself or, for Ultimate Boot CD, from a mirror that the project lists.
+The role downloads every image from the project itself or, for Ultimate Boot CD, from a mirror that the project lists. For
+[images of your own](#images-of-your-own) you provide the file, and need a licence that allows this use.
 It distributes nothing. Your PXE server does distribute the images to its clients, so check whether your use is allowed:
 
 - Hiren's BootCD PE is based on Windows PE, which is meant for deployment and recovery and not as a general operating
@@ -264,6 +355,43 @@ pxeboot_hirens_category: Rescue tools
 - When `pxeboot_menu_default` is an image in a submenu, the client opens that submenu after `pxeboot_menu_timeout`, and
   starts the image after the same time again. Other submenus wait for a choice. BIOS clients start the image right after
   `pxeboot_menu_timeout`, without opening the submenu.
+
+Add your own menu entries
+-------------------------
+
+With `pxeboot_custom: true` the menu also has the submenu Custom, below the categories. You fill it yourself, in one file on
+the server:
+
+| What | Where |
+| --- | --- |
+| Menu entries | `custom.ipxe` in the TFTP root, by default `/var/lib/tftpboot/custom.ipxe` |
+| Kernels, initrds and ISO files | the directory `images/custom` in the HTTP root |
+
+The role creates the file once, with examples in comments, and never changes it afterwards. An entry is a line in the menu and
+a block with the same name:
+
+```text
+item --key 1 debian 1. Debian installer
+```
+
+```text
+:debian
+imgfree
+kernel ${custom_url}/debian/linux initrd=initrd.gz || goto failed
+initrd --name initrd.gz ${custom_url}/debian/initrd.gz || goto failed
+boot || goto failed
+```
+
+- Clients load the file every time, so a change works without a run of the role.
+- `${custom_url}` is the address of `images/custom`, and `${custom_title}` the title of the submenu. The role sets both.
+- A mistake in the file only breaks the submenu Custom, not the rest of the menu.
+- The submenu looks like the others. For BIOS clients the service `pxeboot-custom-menu` copies your entries to the menu of
+  PXELINUX within a few seconds after a change. If an entry is missing there, look at
+  `journalctl -u pxeboot-custom-menu`.
+- The names of entries consist of letters, digits, `_`, `.` and `-`.
+- Copy files with `cp` and not `mv` on RHEL, so they get the SELinux type of the directory.
+- To start again with the examples, remove `custom.ipxe` and run the role.
+- `pxeboot_custom: false` takes the submenu out of the menu and leaves your files where they are.
 
 Change the look of the menu
 ---------------------------
@@ -428,7 +556,8 @@ then the whole role.
 | `pxeboot_ipxe_iso_checksum` | of 2.0.0 | Checksum of `ipxe.iso` |
 | `pxeboot_menu_title` | `PXE Boot Menu` | Title of the menu |
 | `pxeboot_menu_timeout` | `30` | Seconds before the default starts. `0` waits for a choice. |
-| `pxeboot_menu_default` | `local` | `local`, or the name of an enabled image: `memtest`, `hirens`, `ubuntu`, `ubuntu2404`, `rocky10`, `rocky9`, `almalinux10`, `almalinux9`, `kali`, `parrot`, `systemrescue`, `clonezilla`, `rescuezilla`, `proxmox` or `ultimatebootcd`. UEFI clients use `local` instead of `ultimatebootcd`. |
+| `pxeboot_menu_default` | `local` | `local`, or the name of an enabled image: `memtest`, `hirens`, `ubuntu`, `ubuntu2404`, `rocky10`, `rocky9`, `almalinux10`, `almalinux9`, `kali`, `parrot`, `caine`, `systemrescue`, `clonezilla`, `rescuezilla`, `redorescue`, `gparted`, `proxmox`, `ultimatebootcd`, `supergrub`, `rescatux`, `kaspersky`, `drweb`, `ophcrack`, `chntpw`, `elcomsoft`, `acronis` or `shredos`. UEFI clients use `local` instead of an image that only supports BIOS. |
+| `pxeboot_custom` | `false` | Offer the submenu Custom, with [your own menu entries](#add-your-own-menu-entries) |
 | `pxeboot_menu_background` | `menu.png` | PNG file behind the menu, on the Ansible controller. The default comes with the role; empty shows only colors. |
 | `pxeboot_menu_color_text` | `"#e6ebf2"` | Text |
 | `pxeboot_menu_color_accent` | `"#2dbeaa"` | Shortcut keys and countdown, only for BIOS clients |
@@ -518,6 +647,12 @@ then the whole role.
 | `pxeboot_parrot_url` | deb.parrot.sh | Location of the ISO file |
 | `pxeboot_parrot_checksum` | of 7.5 | Checksum of the ISO file |
 | `pxeboot_parrot_kernel_args` | `""` | Extra kernel arguments |
+| `pxeboot_caine` | `false` | Offer CAINE |
+| `pxeboot_caine_category` | `Cybersecurity` | Submenu, or empty for the main menu |
+| `pxeboot_caine_version` | `"15"` | Release |
+| `pxeboot_caine_url` | mirror.parrot.sh | Location of the ISO file |
+| `pxeboot_caine_checksum` | of 15 | Checksum of the ISO file |
+| `pxeboot_caine_kernel_args` | `""` | Extra kernel arguments, for example `nomodeset` |
 | `pxeboot_systemrescue` | `false` | Offer SystemRescue |
 | `pxeboot_systemrescue_category` | `Troubleshooting` | Submenu, or empty for the main menu |
 | `pxeboot_systemrescue_version` | `"13.04"` | Release |
@@ -536,6 +671,18 @@ then the whole role.
 | `pxeboot_rescuezilla_url` | release page on GitHub | Location of the ISO file |
 | `pxeboot_rescuezilla_checksum` | of 2.6.2 | Checksum of the ISO file |
 | `pxeboot_rescuezilla_kernel_args` | `""` | Extra kernel arguments, for example `nomodeset` |
+| `pxeboot_redorescue` | `false` | Offer Redo Rescue |
+| `pxeboot_redorescue_category` | `Disk Utilities` | Submenu, or empty for the main menu |
+| `pxeboot_redorescue_version` | `"5.0.0"` | Release |
+| `pxeboot_redorescue_url` | downloads.sourceforge.net | Location of the ISO file |
+| `pxeboot_redorescue_checksum` | of 5.0.0 | Checksum of the ISO file |
+| `pxeboot_redorescue_kernel_args` | `""` | Extra kernel arguments, for example `nomodeset` |
+| `pxeboot_gparted` | `false` | Offer GParted Live |
+| `pxeboot_gparted_category` | `Disk Utilities` | Submenu, or empty for the main menu |
+| `pxeboot_gparted_version` | `"1.8.1-6"` | Release |
+| `pxeboot_gparted_url` | downloads.sourceforge.net | Location of the ISO file |
+| `pxeboot_gparted_checksum` | of 1.8.1-6 | Checksum of the ISO file |
+| `pxeboot_gparted_kernel_args` | `""` | Extra kernel arguments, for example `nomodeset` |
 | `pxeboot_proxmox` | `false` | Offer the Proxmox VE installer |
 | `pxeboot_proxmox_category` | `Hypervisor` | Submenu, or empty for the main menu |
 | `pxeboot_proxmox_version` | `"9.3-1"` | Release |
@@ -547,6 +694,60 @@ then the whole role.
 | `pxeboot_ultimatebootcd_version` | `"5.3.9"` | Release |
 | `pxeboot_ultimatebootcd_url` | mirror.koddos.net | Location of the ISO file, a mirror listed by the project |
 | `pxeboot_ultimatebootcd_checksum` | of 5.3.9 | Checksum of the ISO file |
+| `pxeboot_supergrub` | `false` | Offer Super GRUB2 Disk |
+| `pxeboot_supergrub_category` | `Troubleshooting` | Submenu, or empty for the main menu |
+| `pxeboot_supergrub_version` | `"2.06s4"` | Release |
+| `pxeboot_supergrub_url` | downloads.sourceforge.net | Location of the ISO file |
+| `pxeboot_supergrub_checksum` | of 2.06s4 | Checksum of the ISO file |
+| `pxeboot_rescatux` | `false` | Offer Rescatux |
+| `pxeboot_rescatux_category` | `Troubleshooting` | Submenu, or empty for the main menu |
+| `pxeboot_rescatux_version` | `"0.74"` | Release |
+| `pxeboot_rescatux_url` | downloads.sourceforge.net | Location of the ISO file |
+| `pxeboot_rescatux_checksum` | of 0.74 | Checksum of the ISO file |
+| `pxeboot_rescatux_kernel_args` | `""` | Extra kernel arguments, for example `nomodeset` |
+| `pxeboot_kaspersky` | `false` | Offer Kaspersky Rescue Disk |
+| `pxeboot_kaspersky_category` | `Antivirus` | Submenu, or empty for the main menu |
+| `pxeboot_kaspersky_version` | `"26"` | Release |
+| `pxeboot_kaspersky_file` | `""` | ISO file on the Ansible controller. The role copies it to the server instead of downloading it. |
+| `pxeboot_kaspersky_url` | rescuedisk.s.kaspersky-labs.com | Location of the ISO file |
+| `pxeboot_kaspersky_checksum` | `""` | Checksum of the ISO file, or empty to download it without that check |
+| `pxeboot_kaspersky_kernel_args` | `""` | Extra kernel arguments, for example `nomodeset xforcevesa` |
+| `pxeboot_drweb` | `false` | Offer Dr.Web LiveDisk |
+| `pxeboot_drweb_category` | `Antivirus` | Submenu, or empty for the main menu |
+| `pxeboot_drweb_version` | `"900"` | Release |
+| `pxeboot_drweb_url` | download.geo.drweb.com | Location of the ISO file |
+| `pxeboot_drweb_checksum` | `md5:` and the URL of the checksum | Checksum of the ISO file, or the location of the checksum |
+| `pxeboot_drweb_kernel_args` | `""` | Extra kernel arguments, for example `nomodeset` |
+| `pxeboot_ophcrack` | `false` | Offer ophcrack |
+| `pxeboot_ophcrack_category` | `Password Removal` | Submenu, or empty for the main menu |
+| `pxeboot_ophcrack_version` | `"3.6.0"` | Release |
+| `pxeboot_ophcrack_url` | downloads.sourceforge.net | Location of the ISO file |
+| `pxeboot_ophcrack_checksum` | of 3.6.0 | Checksum of the ISO file |
+| `pxeboot_ophcrack_kernel_args` | `"lang=en_US kmap=us"` | Extra kernel arguments, here for the language and the keyboard |
+| `pxeboot_chntpw` | `false` | Offer chntpw |
+| `pxeboot_chntpw_category` | `Password Removal` | Submenu, or empty for the main menu |
+| `pxeboot_chntpw_version` | `"140201"` | Release |
+| `pxeboot_chntpw_url` | pogostick.net | Location of the zip file |
+| `pxeboot_chntpw_checksum` | of 140201 | Checksum of the zip file |
+| `pxeboot_elcomsoft` | `false` | Offer Elcomsoft System Recovery |
+| `pxeboot_elcomsoft_category` | `Password Removal` | Submenu, or empty for the main menu |
+| `pxeboot_elcomsoft_version` | `""` | Release. Required with `pxeboot_elcomsoft`. |
+| `pxeboot_elcomsoft_file` | `""` | ISO file on the Ansible controller. The role copies it to the server instead of downloading it. |
+| `pxeboot_elcomsoft_url` | `""` | Location of the ISO file. Required without `pxeboot_elcomsoft_file`. |
+| `pxeboot_elcomsoft_checksum` | `""` | Checksum of the ISO file. Required without `pxeboot_elcomsoft_file`. |
+| `pxeboot_acronis` | `false` | Offer Acronis True Image |
+| `pxeboot_acronis_category` | `Backup` | Submenu, or empty for the main menu |
+| `pxeboot_acronis_version` | `""` | Release. Required with `pxeboot_acronis`. |
+| `pxeboot_acronis_file` | `""` | ISO file on the Ansible controller. The role copies it to the server instead of downloading it. |
+| `pxeboot_acronis_url` | `""` | Location of the ISO file. Required without `pxeboot_acronis_file`. |
+| `pxeboot_acronis_checksum` | `""` | Checksum of the ISO file. Required without `pxeboot_acronis_file`. |
+| `pxeboot_acronis_kernel_args` | `""` | Extra kernel arguments |
+| `pxeboot_shredos` | `false` | Offer ShredOS |
+| `pxeboot_shredos_category` | `Disk Utilities` | Submenu, or empty for the main menu |
+| `pxeboot_shredos_version` | `"0.43.1"` | Release |
+| `pxeboot_shredos_url` | release page on GitHub | Location of the ISO file. The name also holds a build number and a date, so change it with the version. |
+| `pxeboot_shredos_checksum` | of 0.43.1 | Checksum of the ISO file |
+| `pxeboot_shredos_kernel_args` | `""` | Extra kernel arguments, for example `nomodeset` |
 
 Report
 ------
@@ -599,12 +800,13 @@ that need a file or a package that only a real run provides. A dry run can still
 redirect, such as that of Hiren's BootCD PE, Ansible downloads the whole file and throws it away.
 
 **Verification:** before the report, the role checks that every bootfile exists and that the web server offers every file
-of the enabled images. Downloads are checked against their checksum.
+of the enabled images. Downloads are checked against their checksum, except that of
+Kaspersky Rescue Disk when you give none.
 
 **Free the space of a disabled image or an old version:** the files are in `images/<image>/<version>` under
 `pxeboot_http_root`. Releases of the same system share a directory, so Rocky Linux 9 is in `images/rocky/9.9`. Kali Linux is
-in `images/kali`, without a version. Hiren's BootCD PE, Parrot Security, SystemRescue, Clonezilla and Rescuezilla have a mounted
-medium. Unmount it first, and remove its line from `/etc/fstab`:
+in `images/kali`, without a version. When there is a directory `media`, that is a mounted medium.
+Unmount it first, and remove its line from `/etc/fstab`:
 
 ```shell
 umount /var/lib/tftpboot/images/hirens/2.0.3/media
@@ -641,7 +843,9 @@ What has been tested
 
 Molecule runs the role on Ubuntu 24.04, Ubuntu 26.04, Rocky Linux 9 and Rocky Linux 10. It covers the three DHCP modes,
 BIOS only and UEFI only, another TFTP root, a separate HTTP root and port, a replaced medium, a second run without changes, and
-the files and DHCP answers that a client receives after a restart of the server. A second scenario installs every image on Ubuntu 24.04 and Rocky Linux 9.
+the files and DHCP answers that a client receives after a restart of the server. The scenario `images` installs every image
+with a public download on Ubuntu 24.04 and Rocky Linux 9. The scenario `rescue` does that for the images from Kaspersky Rescue
+Disk on, with a small ISO file instead of those without a public download.
 
 Molecule does not start the images. That was done by hand, with VirtualBox and QEMU clients that booted from the network,
 and with the memory in the table under [Requirements](#requirements). The UEFI result of Ubuntu Live 26.04.1 is from
@@ -661,11 +865,23 @@ version 3.0.0 of the collection, which had another menu:
 | AlmaLinux 10.3 for x86-64-v2 | complete installation with a kickstart file | not tested |
 | Kali Linux | first page of the installer | installer, until the user accounts |
 | Parrot Security Live 7.5 | desktop | desktop |
+| CAINE 15 | desktop | loads the ISO file and starts the system, the desktop was not awaited |
 | SystemRescue 13.04 | command line | command line |
 | Clonezilla Live 3.3.5-12 | first page | first page |
 | Rescuezilla 2.6.2 | desktop and the program | desktop and the program |
+| Redo Rescue 5.0.0 | program | desktop |
+| GParted Live 1.8.1-6 | program | question about the keyboard |
 | Proxmox VE 9.3-1 | first page of the installer | first page of the installer |
 | Ultimate Boot CD 5.3.9 | menu and FreeDOS | not supported |
+| Super GRUB2 Disk 2.06s4 | menu | menu |
+| Rescatux 0.74 | desktop | desktop |
+| Kaspersky Rescue Disk 26 | desktop | desktop |
+| Dr.Web LiveDisk 900 | desktop and the program | desktop |
+| ophcrack 3.6.0 | desktop, and the program finds the tables | not supported |
+| chntpw 140201 | first question of the program | not supported |
+| ShredOS 0.43.1 | list of disks | list of disks |
+| Elcomsoft System Recovery 7.2.628 | program starts, without its licence | program starts, without its licence |
+| Acronis True Image 2024 and build 42980, medium based on Linux | program | program |
 | Boot from the local disk | works | works |
 | Internal DHCP, proxy-DHCP | works | works |
 | ISC DHCP 4.4 and Kea 2.4 with the examples from the report | works | works |
@@ -673,6 +889,7 @@ version 3.0.0 of the collection, which had another menu:
 Not tested, so check these yourself before you depend on them:
 
 - Physical computers and their network cards
+- Removing a password, scanning for malware, erasing a disk, and restoring a backup with the new images
 - The commands for Windows DHCP
 - Hiren's BootCD PE reaching the share after a UEFI boot. The virtual network card of that test had no Windows driver.
 - Ultimate Boot CD's Linux programs, such as Parted Magic. They look for the CD themselves and may not find it.
@@ -685,7 +902,8 @@ Known limitations
 
 - Secure Boot has to be off. The iPXE files that the role installs are not signed. iPXE also publishes signed files with a
   shim, but the role does not use them, and whether the images start that way has not been tested.
-- Ultimate Boot CD needs BIOS, or UEFI firmware with a compatibility mode (CSM).
+- Ultimate Boot CD, ophcrack and chntpw need BIOS, or UEFI firmware with a compatibility mode (CSM).
+- ESET SysRescue Live is not in the list. ESET ended it in September 2023, and offers no download or new signatures.
 - BIOS clients with a virtio network card, the default for Linux guests on Proxmox VE, load Memtest86+ and Hiren's
   BootCD PE but do not start them: the virtual machine restarts or hangs. The combination of virtio and iPXE 2.0.0 causes
   this. Use the model Intel E1000E instead.
@@ -695,7 +913,9 @@ Known limitations
 - Ubuntu keeps the whole ISO file in memory, so it needs a client with much memory. The role lets that file take up to 80%
   of the memory, with a kernel option that Linux has since version 6.18. Older Ubuntu releases ignore the option, and need
   more than twice the size of the ISO file. Proxmox VE uses the same option.
-- Parrot Security, SystemRescue, Clonezilla, Rescuezilla and the ISO file of Proxmox VE are kept in memory as well.
+- CAINE waits about two minutes for the network while it starts. The desktop appears after that.
+- Parrot Security, CAINE, SystemRescue, Clonezilla, Rescuezilla, Redo Rescue, GParted Live, Rescatux, Dr.Web LiveDisk and
+  the ISO file of Proxmox VE are kept in memory as well.
 - 32-bit UEFI and ARM clients are not supported.
 - TFTP, HTTP and the SMB share have no password. Everybody in the network can read the images. Use a separate network when
   that matters.
@@ -717,10 +937,13 @@ tasks/
   tftp.yml                      dnsmasq
   boots/                        one file per image, or per group of images
   share.yml                     SMB share for Hiren's BootCD PE
-  menu.yml, verify.yml, report.yml
+  menu.yml, custom.yml          the menu, and the submenu with your own entries
+  verify.yml, report.yml
 templates/
   autoexec.ipxe.j2              the menu for UEFI clients, and the commands that start an image
   pxelinux.cfg.j2               the menu for BIOS clients
+  custom.ipxe.j2                the start of the file with your own menu entries
+  custom-menu.*.j2              script and service that copy your own entries to the menu for BIOS clients
   boots/                        menu entry per image
   report.txt.j2                 the report
 ```

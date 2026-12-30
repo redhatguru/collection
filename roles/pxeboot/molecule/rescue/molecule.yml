@@ -1,0 +1,109 @@
+---
+# The antivirus, password removal, backup and disk images. Downloads about 11 GB per server. A small ISO file stands
+# in for the images without a public download, so only their files and their place in the menu are tested.
+dependency:
+  name: galaxy
+driver:
+  name: vagrant
+  parallel: false
+  provider:
+    name: virtualbox
+platforms:
+  - name: pxeboot-rescue-ubuntu
+    box: bento/ubuntu-24.04
+    memory: 2048
+    cpus: 2
+    interfaces:
+      - network_name: private_network
+        ip: 10.77.11.11
+        virtualbox__intnet: "molecule-pxeboot-rescue"
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
+  - name: pxeboot-rescue-rocky
+    box: bento/rockylinux-9
+    memory: 2048
+    cpus: 2
+    interfaces:
+      - network_name: private_network
+        ip: 10.77.11.12
+        virtualbox__intnet: "molecule-pxeboot-rescue"
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_ROLES_PATH: "../../.."
+  playbooks:
+    prepare: ../resources/prepare.yml
+    converge: ../resources/converge.yml
+    verify: ../resources/verify.yml
+  inventory:
+    host_vars:
+      pxeboot-rescue-ubuntu:
+        pxeboot_test_ip: 10.77.11.11
+        pxeboot_test_standin: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/{{ inventory_hostname }}.iso"
+        pxeboot_caine: true
+        pxeboot_drweb: true
+        pxeboot_gparted: true
+        pxeboot_redorescue: true
+        pxeboot_rescatux: true
+        pxeboot_supergrub: true
+        pxeboot_kaspersky: true
+        pxeboot_elcomsoft: true
+        pxeboot_elcomsoft_version: "1.0"
+        pxeboot_elcomsoft_file: "{{ pxeboot_test_standin }}"
+        pxeboot_acronis: true
+        pxeboot_acronis_version: "1.0"
+        pxeboot_acronis_file: "{{ pxeboot_test_standin }}"
+        pxeboot_ophcrack: true
+        pxeboot_chntpw: true
+        pxeboot_shredos: true
+        pxeboot_test_menu:
+          - {name: Antivirus, images: [kaspersky, drweb]}
+          - {name: Backup, images: [acronis]}
+          - {name: Cybersecurity, images: [caine]}
+          - {name: Disk Utilities, images: [redorescue, gparted, shredos]}
+          - {name: Password Removal, images: [ophcrack, chntpw, elcomsoft]}
+          - {name: Troubleshooting, images: [supergrub, rescatux]}
+        pxeboot_custom: true
+        pxeboot_test_main_menu: [custom]
+      pxeboot-rescue-rocky:
+        pxeboot_test_ip: 10.77.11.12
+        pxeboot_test_standin: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/{{ inventory_hostname }}.iso"
+        pxeboot_caine: true
+        pxeboot_drweb: true
+        pxeboot_gparted: true
+        pxeboot_redorescue: true
+        pxeboot_rescatux: true
+        pxeboot_supergrub: true
+        pxeboot_kaspersky: true
+        pxeboot_elcomsoft: true
+        pxeboot_elcomsoft_version: "1.0"
+        pxeboot_elcomsoft_file: "{{ pxeboot_test_standin }}"
+        pxeboot_acronis: true
+        pxeboot_acronis_version: "1.0"
+        pxeboot_acronis_file: "{{ pxeboot_test_standin }}"
+        pxeboot_ophcrack: true
+        pxeboot_chntpw: true
+        pxeboot_shredos: true
+        pxeboot_test_menu:
+          - {name: Antivirus, images: [kaspersky, drweb]}
+          - {name: Backup, images: [acronis]}
+          - {name: Cybersecurity, images: [caine]}
+          - {name: Disk Utilities, images: [redorescue, gparted, shredos]}
+          - {name: Password Removal, images: [ophcrack, chntpw, elcomsoft]}
+          - {name: Troubleshooting, images: [supergrub, rescatux]}
+        pxeboot_custom: true
+        pxeboot_test_main_menu: [custom]
+verifier:
+  name: ansible
+ansible:
+  cfg:
+    ssh_connection:
+      retries: 5
+    defaults:
+      timeout: 30

@@ -51,6 +51,14 @@
         pxeboot_rescuezilla: true
         pxeboot_proxmox: true
         pxeboot_ultimatebootcd: true
+        pxeboot_ophcrack: true
+        pxeboot_chntpw: true
+        pxeboot_shredos: true
+        pxeboot_caine: true
+        pxeboot_gparted: true
+        pxeboot_redorescue: true
+        pxeboot_rescatux: true
+        pxeboot_supergrub: true
       when: pxeboot_test_all_images | default(false)
 
     - name: Print the report again
@@ -72,7 +80,7 @@
           - (':' ~ item.id ~ '\n' in pxeboot_verify_menu) == pxeboot_verify_enabled
           - >-
             (pxeboot_verify_label in pxeboot_verify_menu)
-            == (pxeboot_verify_enabled and pxeboot_uefi_enabled | default(true) and item.id != 'ultimatebootcd')
+            == (pxeboot_verify_enabled and pxeboot_uefi_enabled | default(true) and 'uefi' in item.firmware)
           - >-
             ('\nLABEL ' ~ item.id ~ '\n' in pxeboot_verify_pxelinux)
             == (pxeboot_verify_enabled and pxeboot_bios_enabled | default(true))
@@ -85,17 +93,17 @@
         label: "{{ item.id }}"
       vars:
         pxeboot_verify_label: "{{ item.label }} {{ item.version }}"
-        pxeboot_verify_enabled: "{{ pxeboot_verify_all or lookup('ansible.builtin.vars', 'pxeboot_' ~ item.id) }}"
+        pxeboot_verify_enabled: "{{ lookup('ansible.builtin.vars', 'pxeboot_' ~ item.id) | bool }}"
 
     - name: Ensure the images are in the expected part of the menu
       ansible.builtin.assert:
         that:
-          - (pxeboot_verify_menu is search('(?m)^item .*' ~ item.name ~ '$')) == (item.images | length > 0)
-          - (('menu PXE Boot Menu - ' ~ item.name) in pxeboot_verify_menu) == (item.images | length > 0)
+          - (pxeboot_verify_menu is search('(?m)^item .*' ~ item.name ~ '$')) == (pxeboot_verify_uefi_images | length > 0)
+          - (('menu PXE Boot Menu - ' ~ item.name) in pxeboot_verify_menu) == (pxeboot_verify_uefi_images | length > 0)
           - (('\n' ~ item.name ~ '\n  - ') in pxeboot_verify_report) == (item.images | length > 0)
           - >-
             pxeboot_verify_submenu | regex_findall('item --key [0-9] (\w+)')
-            == item.images | reject('equalto', 'ultimatebootcd') | list
+            == pxeboot_verify_uefi_images
           - >-
             not pxeboot_bios_enabled | default(true)
             or pxeboot_verify_pxelinux_submenu | regex_findall('(?m)^LABEL (?!category_)(\w+)') == item.images
@@ -103,6 +111,9 @@
       loop_control:
         label: "{{ item.name }}"
       vars:
+        pxeboot_verify_uefi_images: >-
+          {{ item.images | select('in', pxeboot_images | selectattr('firmware', 'contains', 'uefi')
+             | map(attribute='id') | list) | list }}
         pxeboot_verify_heading: "menu PXE Boot Menu - {{ item.name }}\n"
         pxeboot_verify_pxelinux_heading: "MENU TITLE PXE Boot Menu - {{ item.name }}\n"
         pxeboot_verify_pxelinux_submenu: >-
@@ -115,6 +126,38 @@
           pxeboot_verify_menu.split('\nchoose ')[0]
           | regex_findall('(?m)item --key [0-9] (?!category_)(\w+)') == pxeboot_test_main_menu
       when: pxeboot_test_main_menu is defined
+
+    - name: Ensure the role keeps your own menu entries
+      when: pxeboot_custom | default(false)
+      block:
+        - name: Add a menu entry by hand
+          ansible.builtin.lineinfile:
+            path: "{{ pxeboot_tftp_root }}/custom.ipxe"
+            insertafter: '^# item --key 2 '
+            line: item --key 1 molecule 1. Added by hand
+
+        - name: Wait until the menu for BIOS clients has the entry
+          ansible.builtin.wait_for:
+            path: "{{ pxeboot_tftp_root }}/pxelinux.cfg/custom.cfg"
+            search_regex: '^LABEL custom_molecule\n  MENU LABEL \^1\. Added by hand\n'
+            timeout: 30
+
+        - name: Generate the menu again
+          ansible.builtin.include_role:
+            name: pxeboot
+            tasks_from: menu
+
+        - name: Read the file with your own menu entries
+          ansible.builtin.slurp:
+            src: "{{ pxeboot_tftp_root }}/custom.ipxe"
+          register: pxeboot_verify_custom_file
+
+        - name: Ensure the entry is still there and both menus offer the submenu
+          ansible.builtin.assert:
+            that:
+              - "'1. Added by hand' in pxeboot_verify_custom_file.content | b64decode"
+              - "'/custom.ipxe || goto failed' in pxeboot_verify_menu"
+              - "'\nINCLUDE pxelinux.cfg/custom.cfg\n' in pxeboot_verify_pxelinux"
 
     - name: Ensure the report explains the external DHCP server only when there is one to configure
       ansible.builtin.assert:
@@ -175,6 +218,30 @@
         pxeboot_hirens: true
         pxeboot_http_enabled: true
       when: not (ansible_facts['os_family'] == 'RedHat' and ansible_facts['distribution_major_version'] | int >= 10)
+
+    - name: Ensure the role refuses an image of your own without its location
+      block:
+        - name: Validate the settings with only the switch of Acronis True Image
+          ansible.builtin.include_role:
+            name: pxeboot
+            tasks_from: validate
+          vars:
+            pxeboot_http_enabled: true
+            pxeboot_bios_enabled: true
+            pxeboot_acronis: true
+            pxeboot_acronis_file: ""
+            pxeboot_acronis_url: ""
+      rescue:
+        - name: Keep the reason of the refusal of the image
+          ansible.builtin.set_fact:
+            pxeboot_verify_own_refusal: "{{ pxeboot_verify_own_refusal_messages | join(' ') }}"
+          vars:
+            pxeboot_verify_own_refusal_messages: "{{ ansible_failed_result.results | default([]) | map(attribute='msg') | list }}"
+      always:
+        - name: Ensure the refusal names the variables
+          ansible.builtin.assert:
+            that: "'pxeboot_acronis_url' in pxeboot_verify_own_refusal | default('')"
+            fail_msg: "Expected a refusal because of the location, got '{{ pxeboot_verify_own_refusal | default('no refusal') }}'."
 
     - name: Ensure a medium with another checksum replaces the mounted one
       when: pxeboot_clonezilla | bool and not pxeboot_verify_all
@@ -255,7 +322,7 @@
             url: "http://{{ pxeboot_test_ip }}:{{ pxeboot_http_port | default(80) }}/images/"
 
 - name: Verify the servers from a client
-  hosts: pxeboot-ubuntu2604:pxeboot-images-ubuntu
+  hosts: pxeboot-ubuntu2604:pxeboot-images-ubuntu:pxeboot-rescue-ubuntu
   become: true
   vars:
     pxeboot_verify_servers: "{{ groups['all'] | map('extract', hostvars) | list }}"
@@ -282,12 +349,14 @@
       loop: "{{ pxeboot_verify_bios | product(['pxelinux.0', 'ldlinux.c32', 'libcom32.c32', 'libutil.c32',
                                                'vesamenu.c32', 'pxelinux.cfg/default', 'ipxe.lkrn', 'autoexec.ipxe',
                                                'menu.png'])
+                + pxeboot_verify_custom | product(['custom.ipxe', 'pxelinux.cfg/custom.cfg', 'pxelinux.cfg/custom.ipxe'])
                 + pxeboot_verify_snponly | product(['snponly.efi'])
                 + pxeboot_verify_ipxe | product(['ipxe.efi', 'autoexec.ipxe', 'menu.png']) }}"
       loop_control:
         label: "{{ item.0.inventory_hostname }} {{ item.1 }}"
       vars:
         pxeboot_verify_bios: "{{ pxeboot_verify_servers | rejectattr('pxeboot_bios_enabled', 'defined') | list }}"
+        pxeboot_verify_custom: "{{ pxeboot_verify_servers | selectattr('pxeboot_custom', 'defined') | list }}"
         pxeboot_verify_ipxe: "{{ pxeboot_verify_servers | selectattr('pxeboot_uefi_bootfile', 'defined') | list }}"
         pxeboot_verify_snponly: >-
           {{ pxeboot_verify_servers | rejectattr('pxeboot_uefi_bootfile', 'defined')

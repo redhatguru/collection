@@ -47,8 +47,11 @@ iseq ${platform} pcbios && goto pxelinux ||
 item {{ key(loop.index) }}{{ category.id }} {{ loop.index }}. {{ category.name }}
 {% endfor %}
 {% set categories = pxeboot_menu | map(attribute='images') | map('intersect', uefi_ids) | select | list | length %}
+{% if pxeboot_custom | bool %}
+item {{ key(categories + 1) }}custom {{ categories + 1 }}. Custom
+{% endif %}
 {% for image in pxeboot_images_uncategorized if image.id in uefi_ids %}
-{{ image_item(image, categories + loop.index) -}}
+{{ image_item(image, categories + pxeboot_custom | bool | int + loop.index) -}}
 {% endfor %}
 item --gap
 item --key l local L. Boot from the local disk
@@ -92,6 +95,19 @@ goto menu
 :{{ image.id }}
 {% include 'boots/' ~ image.recipe | default(image.id) ~ '.ipxe.j2' %}
 {% endfor %}
+{% if pxeboot_custom | bool %}
+
+:custom
+set custom_title {{ pxeboot_menu_title }} - Custom
+set custom_url {{ pxeboot_image_url }}/custom
+{% if pxeboot_custom_bios %}
+# PXELINUX already showed the submenu to BIOS clients. This copy starts the choice at once.
+iseq ${platform} pcbios && chain tftp://{{ pxeboot_server_ip }}/pxelinux.cfg/custom.ipxe && goto menu ||
+iseq ${platform} pcbios && goto failed ||
+{% endif %}
+chain tftp://{{ pxeboot_server_ip }}/custom.ipxe || goto failed
+goto menu
+{% endif %}
 
 :no_network
 echo No DHCP server answered.

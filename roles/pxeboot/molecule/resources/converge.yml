@@ -25,6 +25,14 @@
         pxeboot_rescuezilla: true
         pxeboot_proxmox: true
         pxeboot_ultimatebootcd: true
+        pxeboot_ophcrack: true
+        pxeboot_chntpw: true
+        pxeboot_shredos: true
+        pxeboot_caine: true
+        pxeboot_gparted: true
+        pxeboot_redorescue: true
+        pxeboot_rescatux: true
+        pxeboot_supergrub: true
       when: pxeboot_test_all_images | default(false)
 
     - name: Use the mirror for the large images
@@ -42,6 +50,14 @@
         pxeboot_rescuezilla_url: "{{ pxeboot_test_mirror }}/rescuezilla-2.6.2-64bit.resolute.iso"
         pxeboot_proxmox_url: "{{ pxeboot_test_mirror }}/proxmox-ve_9.3-1.iso"
         pxeboot_ultimatebootcd_url: "{{ pxeboot_test_mirror }}/ubcd539.iso"
+        pxeboot_ophcrack_url: "{{ pxeboot_test_mirror }}/ophcrack-vista-livecd-3.6.0.iso"
+        pxeboot_chntpw_url: "{{ pxeboot_test_mirror }}/cd140201.zip"
+        pxeboot_shredos_url: "{{ pxeboot_test_mirror }}/shredos-2025.11_32_x86-64_v0.43.1_20261010.iso"
+        pxeboot_caine_url: "{{ pxeboot_test_mirror }}/caine15lumen.iso"
+        pxeboot_gparted_url: "{{ pxeboot_test_mirror }}/gparted-live-1.8.1-6-amd64.iso"
+        pxeboot_supergrub_url: "{{ pxeboot_test_mirror }}/supergrub2-classic-2.06s4-multiarch-CD.iso"
+        pxeboot_redorescue_url: "{{ pxeboot_test_mirror }}/redorescue-5.0.0.iso"
+        pxeboot_rescatux_url: "{{ pxeboot_test_mirror }}/rescatux-0.74.iso"
       when: pxeboot_test_mirror | length > 0
 
     - name: Include the pxeboot role

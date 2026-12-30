@@ -1,0 +1,42 @@
+---
+- name: "ALL | Provide the Acronis medium"
+  ansible.builtin.import_tasks: live.yml
+
+- name: "ALL | Provide the files that start the Acronis medium"
+  # A dry run cannot download into a directory that it only would have created.
+  when: not (ansible_check_mode and pxeboot_live_directory is changed)
+  become: true
+  block:
+    - name: "ALL | Look up the boot configuration of the Acronis medium"
+      ansible.builtin.stat:
+        path: "{{ pxeboot_image_dir }}/{{ pxeboot_image.path }}/media/bootwiz.cfg"
+        get_checksum: false
+      register: pxeboot_acronis_config_file
+
+    - name: "ALL | Ensure the Acronis medium is based on Linux"
+      ansible.builtin.assert:
+        that: pxeboot_acronis_config_file.stat.exists
+        fail_msg: >-
+          The ISO file of Acronis True Image has no bootwiz.cfg. Make a medium based on Linux with the Rescue Media Builder,
+          not one based on Windows PE or WinRE.
+        quiet: true
+
+    - name: "ALL | Read the boot configuration of the Acronis medium"
+      ansible.builtin.slurp:
+        src: "{{ pxeboot_image_dir }}/{{ pxeboot_image.path }}/media/bootwiz.cfg"
+      register: pxeboot_acronis_config
+
+    - name: "ALL | Ensure the files that start Acronis True Image have the same names for every medium"
+      # The names differ per release. The last entry is the 64-bit program, apart from the entries that only make a report.
+      ansible.builtin.copy:
+        src: "{{ pxeboot_image_dir }}/{{ pxeboot_image.path }}/media/{{ item.0 }}"
+        dest: "{{ pxeboot_image_dir }}/{{ pxeboot_image.path }}/{{ item.1 }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+      loop: "{{ [pxeboot_acronis_entry[2], pxeboot_acronis_entry[0], pxeboot_acronis_entry[1]] | zip(['kernel', 'initrd1', 'initrd2']) | list }}"
+      vars:
+        pxeboot_acronis_entry: >-
+          {{ pxeboot_acronis_config.content | b64decode
+             | regex_findall('(?m)^INITRD (\S+) (\S+)\s+^KERNEL (\S+)(?!.*product=system_report)') | last }}

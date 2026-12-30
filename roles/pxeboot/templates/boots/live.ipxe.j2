@@ -1,7 +1,10 @@
+{# On UEFI, a kernel before 5.8 only gets the files that this argument names. initrd.magic is all of them together. #}
 {% set media = pxeboot_image_url ~ '/' ~ image.path ~ '/media' %}
 imgfree
-kernel {{ media }}/{{ image.kernel }} initrd=initrd {{ image.kernel_args | trim }} || goto failed
+kernel {{ media }}/{{ image.kernel }}{{ (' initrd=initrd.magic' if image.initrd_iso is defined else ' initrd=initrd') if image.initrd is defined else '' }} {{ image.kernel_args | trim }} || goto failed
+{% if image.initrd is defined %}
 initrd --name initrd {{ media }}/{{ image.initrd }} || goto failed
+{% endif %}
 {% if image.initrd_iso is defined %}
 initrd --name {{ image.id }}.iso {{ pxeboot_image_url }}/{{ image.path }}/{{ image.id }}.iso {{ image.initrd_iso }} || goto failed
 {% endif %}

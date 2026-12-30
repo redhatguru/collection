@@ -37,6 +37,9 @@ pxeboot_menu_color_accent: "#2dbeaa"
 pxeboot_menu_color_selection: "#1f6f78"
 pxeboot_menu_color_background: "#181f29"
 
+# A submenu for your own entries. They are in custom.ipxe in the TFTP root, which the role creates once and then leaves alone.
+pxeboot_custom: false
+
 # DHCP server on this host. Leave it off when another device hands out the addresses.
 pxeboot_dhcp: false
 pxeboot_dhcp_range_start: ""
@@ -152,6 +155,14 @@ pxeboot_parrot_url: "https://deb.parrot.sh/parrot/iso/{{ pxeboot_parrot_version 
 pxeboot_parrot_checksum: "sha256:37336807e077fa709fb4d8db75ada9dce0316b64e0badb046d21e0e99c369f97"
 pxeboot_parrot_kernel_args: ""
 
+# CAINE, for digital forensics. The project publishes through mirrors, so another mirror may be faster.
+pxeboot_caine: false
+pxeboot_caine_category: Cybersecurity
+pxeboot_caine_version: "15"
+pxeboot_caine_url: "https://mirror.parrot.sh/caine/caine{{ pxeboot_caine_version }}lumen.iso"
+pxeboot_caine_checksum: "sha256:da1f87fa04af77615f8908d7ef0679582c099013ae1ab9167b8a86853bf368fb"
+pxeboot_caine_kernel_args: ""
+
 # SystemRescue
 pxeboot_systemrescue: false
 pxeboot_systemrescue_category: Troubleshooting
@@ -179,6 +190,23 @@ pxeboot_rescuezilla_url: "https://github.com/rescuezilla/rescuezilla/releases/do
 pxeboot_rescuezilla_checksum: "sha256:20dfdad31d3da56b8dd3978159721f19071916f65e123003a850fdecec85ae3f"
 pxeboot_rescuezilla_kernel_args: ""
 
+# Redo Rescue
+pxeboot_redorescue: false
+pxeboot_redorescue_category: Disk Utilities
+pxeboot_redorescue_version: "5.0.0"
+pxeboot_redorescue_url: "https://downloads.sourceforge.net/project/redobackup/redorescue-{{ pxeboot_redorescue_version }}.iso"
+pxeboot_redorescue_checksum: "sha256:3201fde86300377b3e427a42eeac0ad7e3eac525b7904ce809d66f43669b3000"
+pxeboot_redorescue_kernel_args: ""
+
+# GParted Live
+pxeboot_gparted: false
+pxeboot_gparted_category: Disk Utilities
+pxeboot_gparted_version: "1.8.1-6"
+pxeboot_gparted_url: "https://downloads.sourceforge.net/project/gparted/gparted-live-stable/{{ pxeboot_gparted_version }}/\
+  gparted-live-{{ pxeboot_gparted_version }}-amd64.iso"
+pxeboot_gparted_checksum: "sha256:d789c38779f0d6f7026c12f44c2c52a04f66e28a1aea7d51f3045ad1bbf28411"
+pxeboot_gparted_kernel_args: ""
+
 # Proxmox VE installer
 pxeboot_proxmox: false
 pxeboot_proxmox_category: Hypervisor
@@ -193,3 +221,83 @@ pxeboot_ultimatebootcd_category: Troubleshooting
 pxeboot_ultimatebootcd_version: "5.3.9"
 pxeboot_ultimatebootcd_url: "http://mirror.koddos.net/ubcd/ubcd{{ pxeboot_ultimatebootcd_version | replace('.', '') }}.iso"
 pxeboot_ultimatebootcd_checksum: "sha256:054c6d41cfe169de8ca93a084612793ecdacb401fb827b174d155966289f6f1b"
+
+# Super GRUB2 Disk
+pxeboot_supergrub: false
+pxeboot_supergrub_category: Troubleshooting
+pxeboot_supergrub_version: "2.06s4"
+pxeboot_supergrub_url: "https://downloads.sourceforge.net/project/supergrub2/{{ pxeboot_supergrub_version }}/\
+  super_grub2_disk_{{ pxeboot_supergrub_version }}/supergrub2-classic-{{ pxeboot_supergrub_version }}-multiarch-CD.iso"
+pxeboot_supergrub_checksum: "sha256:d26ee9cda990051fbe4c2b367659df5156a130a7ada29f0b4fb0e65928d8ebab"
+
+# Rescatux
+pxeboot_rescatux: false
+pxeboot_rescatux_category: Troubleshooting
+pxeboot_rescatux_version: "0.74"
+pxeboot_rescatux_url: "https://downloads.sourceforge.net/project/rescatux/rescatux-{{ pxeboot_rescatux_version }}/\
+  rescatux-{{ pxeboot_rescatux_version }}.iso"
+pxeboot_rescatux_checksum: "sha256:d250f38a8174f122b3b6382ed735d161e4b790db2c27783ba03526b4d4d28521"
+pxeboot_rescatux_kernel_args: ""
+
+# The images below that have no URL are commercial. Set the version, and either the file on the Ansible controller, or the URL
+# and the checksum.
+
+# Kaspersky Rescue Disk. Kaspersky replaces the ISO file often and publishes no checksum, so without one here the role relies
+# on HTTPS alone.
+pxeboot_kaspersky: false
+pxeboot_kaspersky_category: Antivirus
+pxeboot_kaspersky_version: "26"
+pxeboot_kaspersky_file: ""
+pxeboot_kaspersky_url: https://rescuedisk.s.kaspersky-labs.com/updatable/2026/krd.iso
+pxeboot_kaspersky_checksum: ""
+pxeboot_kaspersky_kernel_args: ""
+
+# Dr.Web LiveDisk. Dr.Web replaces the ISO file every day, with a new checksum next to it, so a later run gets the new file.
+pxeboot_drweb: false
+pxeboot_drweb_category: Antivirus
+pxeboot_drweb_version: "900"
+pxeboot_drweb_url: "https://download.geo.drweb.com/pub/drweb/livedisk/drweb-livedisk-{{ pxeboot_drweb_version }}-cd.iso"
+pxeboot_drweb_checksum: "md5:{{ pxeboot_drweb_url }}.md5"
+pxeboot_drweb_kernel_args: ""
+
+# ophcrack, with the free tables for Windows Vista and later. It has no UEFI support.
+pxeboot_ophcrack: false
+pxeboot_ophcrack_category: Password Removal
+pxeboot_ophcrack_version: "3.6.0"
+pxeboot_ophcrack_url: "https://downloads.sourceforge.net/project/ophcrack/ophcrack-livecd/{{ pxeboot_ophcrack_version }}/\
+  ophcrack-vista-livecd-{{ pxeboot_ophcrack_version }}.iso"
+pxeboot_ophcrack_checksum: "sha256:4ef1ca03510c7003b564b6550526d5048f6c23153145665156e9561080021516"
+pxeboot_ophcrack_kernel_args: "lang=en_US kmap=us"
+
+# chntpw, the Offline NT Password & Registry Editor. It has no UEFI support.
+pxeboot_chntpw: false
+pxeboot_chntpw_category: Password Removal
+pxeboot_chntpw_version: "140201"
+pxeboot_chntpw_url: "https://pogostick.net/~pnh/ntpasswd/cd{{ pxeboot_chntpw_version }}.zip"
+pxeboot_chntpw_checksum: "sha256:c88d86aee55b31827ab4782d05bd44922276955909c43c69f0fb15377cc64374"
+
+# Elcomsoft System Recovery
+pxeboot_elcomsoft: false
+pxeboot_elcomsoft_category: Password Removal
+pxeboot_elcomsoft_version: ""
+pxeboot_elcomsoft_file: ""
+pxeboot_elcomsoft_url: ""
+pxeboot_elcomsoft_checksum: ""
+
+# Acronis True Image, a rescue medium based on Linux
+pxeboot_acronis: false
+pxeboot_acronis_category: Backup
+pxeboot_acronis_version: ""
+pxeboot_acronis_file: ""
+pxeboot_acronis_url: ""
+pxeboot_acronis_checksum: ""
+pxeboot_acronis_kernel_args: ""
+
+# ShredOS. Its file names also hold a build number and a date, so another version needs another URL.
+pxeboot_shredos: false
+pxeboot_shredos_category: Disk Utilities
+pxeboot_shredos_version: "0.43.1"
+pxeboot_shredos_url: "https://github.com/PartialVolume/shredos.x86_64/releases/download/\
+  v2025.11_32_x86-64_{{ pxeboot_shredos_version }}/shredos-2025.11_32_x86-64_v{{ pxeboot_shredos_version }}_20261010.iso"
+pxeboot_shredos_checksum: "sha256:d0ffb8d7b346289db93094dbf1d2a64692b7f7cb179cc1ca76b74fdffbac1414"
+pxeboot_shredos_kernel_args: ""

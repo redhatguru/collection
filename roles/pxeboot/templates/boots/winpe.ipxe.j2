@@ -1,0 +1,8 @@
+{% set url = pxeboot_image_url ~ '/' ~ image.path %}
+imgfree
+kernel {{ url }}/wimboot rawwim || goto failed
+iseq ${platform} efi && initrd --name bootx64.efi {{ url }}/bootx64.efi bootx64.efi || initrd --name bootmgr {{ url }}/bootmgr bootmgr || goto failed
+initrd --name bcd {{ url }}/bcd bcd || goto failed
+initrd --name boot.sdi {{ url }}/boot.sdi boot.sdi || goto failed
+initrd --name boot.wim {{ url }}/media/sources/boot.wim boot.wim || goto failed
+boot || goto failed

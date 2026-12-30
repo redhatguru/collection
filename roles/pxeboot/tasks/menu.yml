@@ -41,3 +41,7 @@
   when:
     - pxeboot_bios_enabled | bool
     - not (ansible_check_mode and pxeboot_pxelinux_directory is changed)
+
+- name: "ALL | Set up the submenu with your own entries"
+  ansible.builtin.import_tasks: custom.yml
+  when: not (ansible_check_mode and pxeboot_pxelinux_directory is changed)

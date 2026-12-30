@@ -87,11 +87,23 @@ argument_specs:
           - almalinux9
           - kali
           - parrot
+          - caine
           - systemrescue
           - clonezilla
           - rescuezilla
+          - redorescue
+          - gparted
           - proxmox
           - ultimatebootcd
+          - supergrub
+          - rescatux
+          - kaspersky
+          - drweb
+          - ophcrack
+          - chntpw
+          - elcomsoft
+          - acronis
+          - shredos
         default: local
         description: Default menu entry, local or an enabled image.
       pxeboot_menu_background:
@@ -114,6 +126,10 @@ argument_specs:
         type: str
         default: "#181f29"
         description: "Color behind the menu when there is no picture, as #RRGGBB."
+      pxeboot_custom:
+        type: bool
+        default: false
+        description: Offer the submenu Custom, with your own entries in custom.ipxe in the TFTP root. The role creates that file once and never changes it.
       pxeboot_dhcp:
         type: bool
         default: false
@@ -464,6 +480,30 @@ argument_specs:
         type: str
         default: ""
         description: Extra kernel arguments.
+      pxeboot_caine:
+        type: bool
+        default: false
+        description: Offer CAINE.
+      pxeboot_caine_category:
+        type: str
+        default: Cybersecurity
+        description: Submenu for CAINE, or empty for the main menu.
+      pxeboot_caine_version:
+        type: str
+        default: "15"
+        description: Release of CAINE. Change the checksum along with it.
+      pxeboot_caine_url:
+        type: str
+        default: "https://mirror.parrot.sh/caine/caine{{ pxeboot_caine_version }}lumen.iso"
+        description: Location of the ISO file.
+      pxeboot_caine_checksum:
+        type: str
+        default: "sha256:da1f87fa04af77615f8908d7ef0679582c099013ae1ab9167b8a86853bf368fb"
+        description: Checksum of the ISO file.
+      pxeboot_caine_kernel_args:
+        type: str
+        default: ""
+        description: Extra kernel arguments.
       pxeboot_systemrescue:
         type: bool
         default: false
@@ -539,6 +579,55 @@ argument_specs:
         type: str
         default: ""
         description: Extra kernel arguments.
+      pxeboot_redorescue:
+        type: bool
+        default: false
+        description: Offer Redo Rescue.
+      pxeboot_redorescue_category:
+        type: str
+        default: Disk Utilities
+        description: Submenu for Redo Rescue, or empty for the main menu.
+      pxeboot_redorescue_version:
+        type: str
+        default: "5.0.0"
+        description: Release of Redo Rescue. Change the checksum along with it.
+      pxeboot_redorescue_url:
+        type: str
+        default: "https://downloads.sourceforge.net/project/redobackup/redorescue-{{ pxeboot_redorescue_version }}.iso"
+        description: Location of the ISO file.
+      pxeboot_redorescue_checksum:
+        type: str
+        default: "sha256:3201fde86300377b3e427a42eeac0ad7e3eac525b7904ce809d66f43669b3000"
+        description: Checksum of the ISO file.
+      pxeboot_redorescue_kernel_args:
+        type: str
+        default: ""
+        description: Extra kernel arguments.
+      pxeboot_gparted:
+        type: bool
+        default: false
+        description: Offer GParted Live.
+      pxeboot_gparted_category:
+        type: str
+        default: Disk Utilities
+        description: Submenu for GParted Live, or empty for the main menu.
+      pxeboot_gparted_version:
+        type: str
+        default: "1.8.1-6"
+        description: Release of GParted Live. Change the checksum along with it.
+      pxeboot_gparted_url:
+        type: str
+        default: "https://downloads.sourceforge.net/project/gparted/gparted-live-stable/{{ pxeboot_gparted_version }}/\
+          gparted-live-{{ pxeboot_gparted_version }}-amd64.iso"
+        description: Location of the ISO file.
+      pxeboot_gparted_checksum:
+        type: str
+        default: "sha256:d789c38779f0d6f7026c12f44c2c52a04f66e28a1aea7d51f3045ad1bbf28411"
+        description: Checksum of the ISO file.
+      pxeboot_gparted_kernel_args:
+        type: str
+        default: ""
+        description: Extra kernel arguments.
       pxeboot_proxmox:
         type: bool
         default: false
@@ -582,3 +671,223 @@ argument_specs:
         type: str
         default: sha256:054c6d41cfe169de8ca93a084612793ecdacb401fb827b174d155966289f6f1b
         description: Checksum of the download of Ultimate Boot CD.
+      pxeboot_supergrub:
+        type: bool
+        default: false
+        description: Offer Super GRUB2 Disk.
+      pxeboot_supergrub_category:
+        type: str
+        default: Troubleshooting
+        description: Submenu for Super GRUB2 Disk, or empty for the main menu.
+      pxeboot_supergrub_version:
+        type: str
+        default: "2.06s4"
+        description: Release of Super GRUB2 Disk. Change the checksum along with it.
+      pxeboot_supergrub_url:
+        type: str
+        default: "https://downloads.sourceforge.net/project/supergrub2/{{ pxeboot_supergrub_version }}/\
+          super_grub2_disk_{{ pxeboot_supergrub_version }}/supergrub2-classic-{{ pxeboot_supergrub_version }}-multiarch-CD.iso"
+        description: Location of the ISO file.
+      pxeboot_supergrub_checksum:
+        type: str
+        default: "sha256:d26ee9cda990051fbe4c2b367659df5156a130a7ada29f0b4fb0e65928d8ebab"
+        description: Checksum of the ISO file.
+      pxeboot_rescatux:
+        type: bool
+        default: false
+        description: Offer Rescatux.
+      pxeboot_rescatux_category:
+        type: str
+        default: Troubleshooting
+        description: Submenu for Rescatux, or empty for the main menu.
+      pxeboot_rescatux_version:
+        type: str
+        default: "0.74"
+        description: Release of Rescatux. Change the checksum along with it.
+      pxeboot_rescatux_url:
+        type: str
+        default: "https://downloads.sourceforge.net/project/rescatux/rescatux-{{ pxeboot_rescatux_version }}/\
+          rescatux-{{ pxeboot_rescatux_version }}.iso"
+        description: Location of the ISO file.
+      pxeboot_rescatux_checksum:
+        type: str
+        default: "sha256:d250f38a8174f122b3b6382ed735d161e4b790db2c27783ba03526b4d4d28521"
+        description: Checksum of the ISO file.
+      pxeboot_rescatux_kernel_args:
+        type: str
+        default: ""
+        description: Extra kernel arguments.
+      pxeboot_kaspersky:
+        type: bool
+        default: false
+        description: Offer Kaspersky Rescue Disk.
+      pxeboot_kaspersky_category:
+        type: str
+        default: Antivirus
+        description: Submenu for Kaspersky Rescue Disk, or empty for the main menu.
+      pxeboot_kaspersky_version:
+        type: str
+        default: "26"
+        description: Release of Kaspersky Rescue Disk.
+      pxeboot_kaspersky_file:
+        type: str
+        default: ""
+        description: ISO file on the Ansible controller, which the role copies to the server instead of downloading it.
+      pxeboot_kaspersky_url:
+        type: str
+        default: https://rescuedisk.s.kaspersky-labs.com/updatable/2026/krd.iso
+        description: Location of the ISO file.
+      pxeboot_kaspersky_checksum:
+        type: str
+        default: ""
+        description: Checksum of the ISO file, or empty to download it without that check.
+      pxeboot_kaspersky_kernel_args:
+        type: str
+        default: ""
+        description: Extra kernel arguments.
+      pxeboot_drweb:
+        type: bool
+        default: false
+        description: Offer Dr.Web LiveDisk.
+      pxeboot_drweb_category:
+        type: str
+        default: Antivirus
+        description: Submenu for Dr.Web LiveDisk, or empty for the main menu.
+      pxeboot_drweb_version:
+        type: str
+        default: "900"
+        description: Release of Dr.Web LiveDisk. Change the checksum along with it.
+      pxeboot_drweb_url:
+        type: str
+        default: "https://download.geo.drweb.com/pub/drweb/livedisk/drweb-livedisk-{{ pxeboot_drweb_version }}-cd.iso"
+        description: Location of the ISO file.
+      pxeboot_drweb_checksum:
+        type: str
+        default: "md5:{{ pxeboot_drweb_url }}.md5"
+        description: Checksum of the ISO file, by default the location of the current one.
+      pxeboot_drweb_kernel_args:
+        type: str
+        default: ""
+        description: Extra kernel arguments.
+      pxeboot_ophcrack:
+        type: bool
+        default: false
+        description: Offer ophcrack, to BIOS clients only.
+      pxeboot_ophcrack_category:
+        type: str
+        default: Password Removal
+        description: Submenu for ophcrack, or empty for the main menu.
+      pxeboot_ophcrack_version:
+        type: str
+        default: "3.6.0"
+        description: Release of ophcrack.
+      pxeboot_ophcrack_url:
+        type: str
+        default: "https://downloads.sourceforge.net/project/ophcrack/ophcrack-livecd/{{ pxeboot_ophcrack_version }}/\
+          ophcrack-vista-livecd-{{ pxeboot_ophcrack_version }}.iso"
+        description: Location of the ISO file.
+      pxeboot_ophcrack_checksum:
+        type: str
+        default: "sha256:4ef1ca03510c7003b564b6550526d5048f6c23153145665156e9561080021516"
+        description: Checksum of the ISO file.
+      pxeboot_ophcrack_kernel_args:
+        type: str
+        default: "lang=en_US kmap=us"
+        description: Extra kernel arguments.
+      pxeboot_chntpw:
+        type: bool
+        default: false
+        description: Offer chntpw, to BIOS clients only.
+      pxeboot_chntpw_category:
+        type: str
+        default: Password Removal
+        description: Submenu for chntpw, or empty for the main menu.
+      pxeboot_chntpw_version:
+        type: str
+        default: "140201"
+        description: Release of chntpw.
+      pxeboot_chntpw_url:
+        type: str
+        default: "https://pogostick.net/~pnh/ntpasswd/cd{{ pxeboot_chntpw_version }}.zip"
+        description: Location of the zip file.
+      pxeboot_chntpw_checksum:
+        type: str
+        default: "sha256:c88d86aee55b31827ab4782d05bd44922276955909c43c69f0fb15377cc64374"
+        description: Checksum of the zip file.
+      pxeboot_elcomsoft:
+        type: bool
+        default: false
+        description: Offer Elcomsoft System Recovery.
+      pxeboot_elcomsoft_category:
+        type: str
+        default: Password Removal
+        description: Submenu for Elcomsoft System Recovery, or empty for the main menu.
+      pxeboot_elcomsoft_version:
+        type: str
+        default: ""
+        description: Release of Elcomsoft System Recovery, required with pxeboot_elcomsoft.
+      pxeboot_elcomsoft_file:
+        type: str
+        default: ""
+        description: ISO file on the Ansible controller, which the role copies to the server instead of downloading it.
+      pxeboot_elcomsoft_url:
+        type: str
+        default: ""
+        description: Location of the ISO file, required without pxeboot_elcomsoft_file.
+      pxeboot_elcomsoft_checksum:
+        type: str
+        default: ""
+        description: Checksum of the ISO file, required without pxeboot_elcomsoft_file.
+      pxeboot_acronis:
+        type: bool
+        default: false
+        description: Offer Acronis True Image.
+      pxeboot_acronis_category:
+        type: str
+        default: Backup
+        description: Submenu for Acronis True Image, or empty for the main menu.
+      pxeboot_acronis_version:
+        type: str
+        default: ""
+        description: Release of Acronis True Image, required with pxeboot_acronis.
+      pxeboot_acronis_file:
+        type: str
+        default: ""
+        description: ISO file on the Ansible controller, which the role copies to the server instead of downloading it.
+      pxeboot_acronis_url:
+        type: str
+        default: ""
+        description: Location of the ISO file, required without pxeboot_acronis_file.
+      pxeboot_acronis_checksum:
+        type: str
+        default: ""
+        description: Checksum of the ISO file, required without pxeboot_acronis_file.
+      pxeboot_acronis_kernel_args:
+        type: str
+        default: ""
+        description: Extra kernel arguments.
+      pxeboot_shredos:
+        type: bool
+        default: false
+        description: Offer ShredOS.
+      pxeboot_shredos_category:
+        type: str
+        default: Disk Utilities
+        description: Submenu for ShredOS, or empty for the main menu.
+      pxeboot_shredos_version:
+        type: str
+        default: "0.43.1"
+        description: Release of ShredOS.
+      pxeboot_shredos_url:
+        type: str
+        default: "https://github.com/PartialVolume/shredos.x86_64/releases/download/\
+          v2025.11_32_x86-64_{{ pxeboot_shredos_version }}/shredos-2025.11_32_x86-64_v{{ pxeboot_shredos_version }}_20261010.iso"
+        description: Location of the ISO file.
+      pxeboot_shredos_checksum:
+        type: str
+        default: "sha256:d0ffb8d7b346289db93094dbf1d2a64692b7f7cb179cc1ca76b74fdffbac1414"
+        description: Checksum of the ISO file.
+      pxeboot_shredos_kernel_args:
+        type: str
+        default: ""
+        description: Extra kernel arguments.

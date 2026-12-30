@@ -1,0 +1,14 @@
+---
+- name: "ALL | Provide the live system of ophcrack"
+  ansible.builtin.import_tasks: live.yml
+
+- name: "ALL | Ensure the script that loads the tables of ophcrack exists"
+  ansible.builtin.template:
+    src: ophcrack-local.sh.j2
+    dest: "{{ pxeboot_image_dir }}/{{ pxeboot_image.path }}/local.sh"
+    owner: root
+    group: root
+    mode: "0644"
+  become: true
+  # A dry run cannot write into a directory that it only would have created.
+  when: not (ansible_check_mode and pxeboot_live_directory is changed)
