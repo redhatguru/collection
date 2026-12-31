@@ -124,7 +124,7 @@
   become: true
   when: k3s_manage_time_sync | bool
 
-# etcd's leader election and every TLS certificate in the cluster depend on the
+# No module reports whether the clock is synchronised. etcd's leader election and every TLS certificate in the cluster depend on the
 # clock; a freshly booted VM can take a moment to converge, hence the retries.
 - name: "ALL | Confirm the system clock is synchronised to a time source"
   ansible.builtin.command:

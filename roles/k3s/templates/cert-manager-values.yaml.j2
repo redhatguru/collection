@@ -35,7 +35,3 @@ resources:
   limits:
     cpu: "500m"
     memory: "256Mi"
-{% if k3s_cert_manager_extra_values | length > 0 %}
-
-{{ k3s_cert_manager_extra_values | to_nice_yaml(indent=2) | trim }}
-{% endif %}

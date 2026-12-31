@@ -14,19 +14,9 @@
   become: true
   when: k3s_storage_local_path_enabled | bool
 
-- name: "ALL | Ensure the additional storage classes are declared"
-  ansible.builtin.template:
-    src: storage-classes.yaml.j2
-    dest: "{{ k3s_manifests_dir }}/storage-classes.yaml"
-    owner: root
-    group: root
-    mode: "0600"
-  become: true
-  when: k3s_storage_extra_classes | length > 0
-
-- name: "ALL | Remove the additional storage classes when none are configured"
-  ansible.builtin.file:
-    path: "{{ k3s_manifests_dir }}/storage-classes.yaml"
-    state: absent
-  become: true
-  when: k3s_storage_extra_classes | length == 0
+- name: "ALL | Ensure the additional storage classes are exactly the ones that are configured"
+  ansible.builtin.include_tasks: manifest.yml
+  vars:
+    k3s_manifest_name: storage-classes
+    k3s_manifest_template: storage-classes.yaml.j2
+    k3s_manifest_objects: "{{ k3s_storage_extra_classes }}"

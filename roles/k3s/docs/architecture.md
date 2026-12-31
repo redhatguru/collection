@@ -107,12 +107,15 @@ GitHub release ──► sha256sum-<arch>.txt  ──► checksum extracted and 
                                                      │
                    k3s binary ──────────────────────► get_url verifies it
                                                      │
-                   get.k3s.io install script ────────► run from disk with
+GitHub source  ──► install.sh.sha256sum
+of the release     install.sh ──────────────────────► get_url verifies it, then run
+                                                        from disk with
                                                         INSTALL_K3S_SKIP_DOWNLOAD
 ```
 
 The script still runs, because it is the supported way to get a correct systemd
-unit and the `k3s-selinux` policy on RHEL — but with `SKIP_DOWNLOAD` it neither
+unit and the `k3s-selinux` policy on RHEL. It comes from the tag of the release, not
+from `get.k3s.io`, which changes over time and has no checksum. And with `SKIP_DOWNLOAD` it neither
 downloads nor executes anything that was not already verified. That is also why
 SELinux is left enforcing: the policy is installed rather than worked around.
 
@@ -128,7 +131,7 @@ Two mechanisms, each where it fits:
 | What | How | Why |
 | --- | --- | --- |
 | MetalLB, Traefik, cert-manager | `kubernetes.core.helm` | Version pinning, `--wait`, and upstream charts that are far better maintained than a hand-written manifest |
-| MetalLB pools, StorageClasses, ClusterIssuers, cluster NetworkPolicies | K3s' auto-deploying manifests directory | Declarative and reconciled on every K3s start, survives a reboot, removing the file removes the objects — and it needs no Python Kubernetes client on the node |
+| MetalLB pools, StorageClasses, ClusterIssuers, cluster NetworkPolicies | K3s' auto-deploying manifests directory | Declarative and reconciled on every K3s start, survives a reboot, an object that is gone from the file is removed — and it needs no Python Kubernetes client on the node |
 | Applications | `kubernetes.core.k8s` (in `k3s_app`) | Proper diffing, check mode and `wait_condition`, which an application deployment actually benefits from |
 
 The split keeps the infrastructure role's dependency list to "Helm", while the
@@ -241,7 +244,7 @@ on alphabetical luck.
 
 One node at a time, control plane first, with a health gate between nodes.
 `serial: 1` is a play-level concern, so it lives in
-[`playbooks/upgrade.yml`](../../../playbooks/upgrade.yml) rather than in the
+[`examples/k3s/upgrade.yml`](../../../examples/k3s/upgrade.yml) rather than in the
 role — and the role asserts that `ansible_play_batch` really is one host, so
 running it without `serial: 1` fails loudly instead of taking down the quorum.
 
@@ -256,16 +259,24 @@ per node:  etcd snapshot ─► drain ─► verified binary ─► restart ─�
                                                            next node ◄┘
 ```
 
-A node already on the target release is skipped, so a re-run after a failure
-resumes rather than starting over. The drain is skipped on a single-node
-cluster, where it only means a longer outage than the restart itself.
+Whether a node still needs the upgrade is asked of the cluster, not only of the
+binary on disk: a node that got the new binary and then failed to restart, or is
+still cordoned, is not done. Every other node has to be `Ready` before one is touched,
+also on the first node of a re-run, because two servers that are down at the same
+time cost a three-node cluster its quorum. The questions go to a control-plane node
+that answers, so that a broken bootstrap node can be repaired by the same playbook.
+
+The drain is skipped on a node that is not `Ready`, where nothing reports that the
+pods have stopped, and on a single-node cluster, where it only means a longer
+outage than the restart itself.
 
 ## Idempotency
 
 A second run changes nothing, and a few specific decisions are what make that
 true rather than nearly true:
 
-- **The token** is resolved in a fixed order: an explicitly supplied value, then
+- **The token** is resolved in a fixed order: an explicitly supplied value, which has
+  to match the one of the cluster, then
   the file this role wrote, and only then the one K3s wrote. K3s stores the
   token in its long `K10<ca-hash>::server:<secret>` form, so reading *that* back
   on every run would rewrite the token file — and restart the cluster — each

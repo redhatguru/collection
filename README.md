@@ -59,15 +59,15 @@ roles work together, with a complete example.
 ## Contents
 
 - `roles/` — reusable Ansible roles (see table above)
-- `playbooks/` — `site.yml`, `k3s.yml`, `applications.yml` and
-  `upgrade.yml` for the K3s roles, `gitlab.yml`, `gitlab-example.yml`,
+- `playbooks/` — `gitlab.yml`, `gitlab-example.yml`,
   `gitlab-backup.yml`, `gitlab-upgrade.yml` and `gitlab-runner.yml` for GitLab,
   `elastic-stack.yml`, `elastic-upgrade.yml`, `elasticsearch.yml`,
   `kibana.yml`, `logstash.yml`, `fleetserver.yml` and `elastic-agent.yml` for
   the Elastic Stack,
   plus other utility playbooks
-- `inventories/` — worked inventory examples (`lab-single-node`, `lab-ha`,
-  `lab-gitlab`, `lab-elastic`)
+- `inventories/` — worked inventory examples (`lab-gitlab`, `lab-elastic`)
+- `examples/k3s/` — the playbooks for the K3s roles, with a worked inventory for a
+  single node and for a cluster
 - `examples/postgresql/` — the playbooks and a worked inventory for PostgreSQL
 - `docs/` — documentation that spans several roles (`elastic-stack.md`)
 - `plugins/` — custom modules, filters, and other plugins
@@ -77,7 +77,7 @@ roles work together, with a complete example.
 Every role has at least one Molecule scenario that runs it in VirtualBox VMs
 via Vagrant, typically across Rocky Linux 9, Rocky Linux 10, Ubuntu 24.04 and
 Ubuntu 26.04 (see each role's README for its exact scenarios — `k3s` has
-`default`, `rockylinux` and a four-VM `cluster-ha` scenario, `awx` a two-VM
+`default`, `rockylinux`, a two-VM `upgrade` and a four-VM `cluster-ha` scenario, `awx` a two-VM
 scenario on both Ubuntu 26.04 and Rocky Linux 9, `gitlab` one Ubuntu 24.04
 scenario that installs, backs up and upgrades in sequence, and `gitlab_runner`
 a two-VM scenario that registers a runner against a GitLab built by the

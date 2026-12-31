@@ -199,7 +199,7 @@
 
     - name: Check that Secret encryption at rest is active
       ansible.builtin.command:
-        argv: [/usr/local/bin/k3s, secrets-encrypt, status]
+        argv: [/usr/local/bin/k3s, secrets-encrypt, status, --server, "https://127.0.0.1:{{ k3s_api_port | default(6443) }}"]
       become: true
       register: k3s_test_secrets_encrypt
       changed_when: false
@@ -222,6 +222,90 @@
           - k3s_test_audit_log.stat.exists
           - k3s_test_audit_log.stat.size > 0
         fail_msg: "No API server audit log at /var/lib/rancher/k3s/server/logs/audit.log"
+
+    - name: Read the labels of the Traefik Service
+      ansible.builtin.command:
+        argv: [/usr/local/bin/k3s, kubectl, get, service, traefik, --namespace=traefik, "--output=jsonpath={.metadata.labels.molecule}"]
+      become: true
+      register: k3s_test_traefik_label
+      changed_when: false
+
+    - name: Assert the extra values reached the chart next to the ones of the role
+      ansible.builtin.assert:
+        that:
+          - k3s_test_traefik_label.stdout == 'merged'
+        fail_msg: "The label is '{{ k3s_test_traefik_label.stdout }}'"
+
+    - name: Declare a storage class
+      ansible.builtin.include_role:
+        name: k3s
+        tasks_from: storage.yml
+      vars:
+        k3s_storage_extra_classes:
+          - {name: molecule, provisioner: example.com/none}
+
+    - name: Wait for the storage class to exist
+      ansible.builtin.command:
+        argv: [/usr/local/bin/k3s, kubectl, get, storageclass, molecule, --ignore-not-found, --output=name]
+      become: true
+      register: k3s_test_storage_class
+      changed_when: false
+      retries: 24
+      delay: 5
+      until: k3s_test_storage_class.stdout | length > 0
+
+    - name: Take the storage class out of the configuration
+      ansible.builtin.include_role:
+        name: k3s
+        tasks_from: storage.yml
+
+    - name: Wait for the storage class to be gone from the cluster
+      ansible.builtin.command:
+        argv: [/usr/local/bin/k3s, kubectl, get, storageclass, molecule, --ignore-not-found, --output=name]
+      become: true
+      register: k3s_test_storage_class_gone
+      changed_when: false
+      retries: 24
+      delay: 5
+      until: k3s_test_storage_class_gone.stdout | length == 0
+
+- name: Verify what the role refuses
+  hosts: all
+  gather_facts: true
+
+  tasks:
+    - name: Use this node's private-network address as its cluster address
+      ansible.builtin.set_fact:
+        k3s_node_ip: >-
+          {{ ansible_facts['all_ipv4_addresses']
+             | select('match', '^' + k3s_test_subnet_prefix + '\.')
+             | first }}
+
+    - name: Ensure other tokens and the wrong SSH port are refused
+      ansible.builtin.include_tasks: tasks/refused-settings.yml
+      loop:
+        - {token: another-token-than-the-one-of-the-cluster, message: k3s_token differs}
+        - {agent_token: another-agent-token-than-the-one-of-the-cluster, message: k3s_agent_token differs}
+        - {ssh_port: 2222, message: The firewall would refuse the next connection}
+      loop_control:
+        loop_var: k3s_test_refusal
+
+- name: Verify that a worker does not have the token of the control plane
+  hosts: k8s_workers
+  gather_facts: false
+
+  tasks:
+    - name: Read the token on the worker
+      ansible.builtin.slurp:
+        src: /etc/rancher/k3s/token
+      become: true
+      register: k3s_test_worker_token
+
+    - name: Assert it is another one
+      ansible.builtin.assert:
+        that:
+          - k3s_token not in k3s_test_worker_token.content | b64decode
+        fail_msg: The worker has the token of the control plane
 
 - name: Verify the host-level hardening on every node
   hosts: all
@@ -285,8 +369,11 @@
       ansible.builtin.assert:
         that:
           - k3s_test_firewall_rules.stdout_lines
-            | select('search', '6443/tcp' if ansible_facts['os_family'] == 'RedHat' else '^6443/tcp.*Anywhere') | list | length == 0
+            | select('search', k3s_test_open_api_rule) | list | length == 0
         fail_msg: "{{ k3s_test_firewall_rules.stdout }}"
+      vars:
+        k3s_test_api_rule: "{{ k3s_api_port | default(6443) }}/tcp"
+        k3s_test_open_api_rule: "{{ k3s_test_api_rule if ansible_facts['os_family'] == 'RedHat' else '^' ~ k3s_test_api_rule ~ '.*Anywhere' }}"
 
     - name: Check the permissions on the Kubernetes credentials
       ansible.builtin.stat:

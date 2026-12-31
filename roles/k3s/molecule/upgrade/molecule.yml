@@ -1,0 +1,75 @@
+---
+# One control-plane node and one worker, built one minor release back. side_effect
+# leaves both halfway an upgrade and lets the role finish it.
+#
+# Also the only scenario with a single control-plane node and a worker, and with
+# both firewalls in a cluster of two.
+dependency:
+  name: galaxy
+driver:
+  name: vagrant
+  parallel: false
+  provider:
+    name: virtualbox
+platforms:
+  - name: k8s-up-01
+    box: bento/ubuntu-24.04
+    memory: 3072
+    cpus: 2
+    groups:
+      - k8s_control_plane
+    interfaces:
+      - network_name: private_network
+        ip: 192.168.60.11
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
+  - name: k8s-up-02
+    box: bento/rockylinux-9
+    memory: 2048
+    cpus: 2
+    groups:
+      - k8s_workers
+    interfaces:
+      - network_name: private_network
+        ip: 192.168.60.12
+    instance_raw_config_args:
+      - "vm.boot_timeout = 600"
+    config_options:
+      ssh.insert_key: false
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_ROLES_PATH: "../../.."
+  playbooks:
+    prepare: ../resources/prepare.yml
+    converge: ../resources/upgrade/converge.yml
+    side_effect: ../resources/upgrade/side-effect.yml
+    verify: ../resources/upgrade/verify.yml
+  inventory:
+    links:
+      group_vars: ../resources/group_vars
+      host_vars: ../resources/host_vars
+verifier:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - cleanup
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - idempotence
+    - side_effect
+    - verify
+    - cleanup
+    - destroy
+ansible:
+  cfg:
+    ssh_connection:
+      retries: 5
+    defaults:
+      timeout: 60

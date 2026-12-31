@@ -1,6 +1,6 @@
 ---
-# Only reachable with --tags upgrade, and then only once
-# k3s_upgrade_enabled is true as well.
+# Reached through examples/k3s/upgrade.yml, or with --tags upgrade, and then only
+# once k3s_upgrade_enabled is true as well.
 #
 # One node at a time is enforced below rather than assumed: upgrading several
 # control-plane nodes at once loses the etcd quorum. examples/k3s/upgrade.yml runs
@@ -25,16 +25,18 @@
   ansible.builtin.assert:
     that:
       - k3s_upgrade_enabled | bool
+      - k3s_version | length > 0
     fail_msg: >-
-      This play was run with --tags upgrade but k3s_upgrade_enabled is
-      false. Set it to true, and set k3s_version to the release you
-      want, before upgrading a running cluster.
+      An upgrade needs both k3s_upgrade_enabled set to true and k3s_version set
+      to the release you want. A channel is not enough, because it moves on its
+      own.
     quiet: true
 
 - name: "ALL | Resolve which K3s release this upgrade targets"
   ansible.builtin.include_tasks: resolve-k3s-release.yml
 
-- name: "ALL | Check which K3s version this node is running"
+# No module reports the version of the K3s binary.
+- name: "ALL | Check which K3s release is installed on this node"
   ansible.builtin.command:
     argv: ["{{ k3s_binary }}", --version]
   register: k3s_upgrade_current_output
@@ -42,19 +44,142 @@
   check_mode: false
   failed_when: false
 
+- name: "ALL | Record which K3s release is installed on this node"
+  ansible.builtin.set_fact:
+    k3s_upgrade_from: >-
+      {{ k3s_upgrade_current_output.stdout | default('')
+         | regex_search('v[0-9]+[.][0-9]+[.][0-9]+[+]k3s[0-9]+') | default('', true) }}
+
+- name: "ALL | Ensure the upgrade goes forward by at most one minor release"
+  ansible.builtin.assert:
+    that:
+      - k3s_release is version(k3s_upgrade_from, '>=')
+      - k3s_release.split('.')[0] == k3s_upgrade_from.split('.')[0]
+      - (k3s_release.split('.')[1] | int) - (k3s_upgrade_from.split('.')[1] | int) <= 1
+    fail_msg: >-
+      {{ inventory_hostname }} has {{ k3s_upgrade_from }} and k3s_version asks
+      for {{ k3s_release }}. Kubernetes supports upgrades of one minor release
+      at a time, and going back is only possible by restoring a snapshot.
+    quiet: true
+  when: k3s_upgrade_from | length > 0
+
+# No module reads this without the Kubernetes Python client on the node. Every
+# control-plane node is asked, because the one that broke in an earlier attempt
+# can be the bootstrap node.
+- name: "ALL | Check which control-plane nodes have a working API server"
+  ansible.builtin.command:
+    argv: ["{{ k3s_binary }}", kubectl, get, --raw, /readyz, --request-timeout=10s]
+  environment:
+    KUBECONFIG: "{{ k3s_kubeconfig }}"
+  become: true
+  delegate_to: "{{ item }}"
+  ignore_unreachable: true
+  register: k3s_upgrade_api_state
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  loop: "{{ k3s_control_plane_hosts }}"
+
+# Another node than this one where possible, because this one is restarted.
+- name: "ALL | Choose the control-plane node that answers for the cluster"
+  ansible.builtin.set_fact:
+    k3s_upgrade_api_hosts: "{{ k3s_upgrade_ready_hosts }}"
+    k3s_upgrade_api_host: >-
+      {{ (k3s_upgrade_ready_hosts | reject('equalto', inventory_hostname) | list
+          + k3s_upgrade_ready_hosts) | first | default('') }}
+  vars:
+    k3s_upgrade_ready_hosts: >-
+      {{ k3s_upgrade_api_state.results
+         | selectattr('stdout', 'defined') | selectattr('stdout', 'equalto', 'ok')
+         | map(attribute='item') | list }}
+
+# The only control-plane node may be the one an earlier attempt left broken, and
+# then this run is what repairs it.
+- name: "ALL | Ensure the rest of the cluster can be asked for its state"
+  ansible.builtin.assert:
+    that:
+      - k3s_upgrade_api_host | length > 0 or k3s_control_plane_hosts == [inventory_hostname]
+    fail_msg: >-
+      None of the control-plane nodes ({{ k3s_control_plane_hosts | join(', ') }})
+      has a working API server, so the cluster has lost its quorum. Repair that
+      first: see "Disaster recovery" in the README of this role.
+    quiet: true
+
+# No module, for the same reason as above. The installed binary alone does not
+# tell whether an earlier attempt got past the restart.
+- name: "ALL | Check which release this node runs in the cluster"
+  ansible.builtin.command:
+    argv:
+      - "{{ k3s_binary }}"
+      - kubectl
+      - get
+      - node
+      - "{{ k3s_node_name }}"
+      - -o
+      - 'jsonpath={.status.nodeInfo.kubeletVersion} {.status.conditions[?(@.type=="Ready")].status} {.spec.unschedulable}'
+  environment:
+    KUBECONFIG: "{{ k3s_kubeconfig }}"
+  become: true
+  delegate_to: "{{ k3s_upgrade_api_host | default(inventory_hostname, true) }}"
+  register: k3s_upgrade_node_state
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: k3s_upgrade_api_host | length > 0
+
+# A cordoned node counts as unfinished, because an earlier attempt may have
+# stopped after the drain. Skipped on a single-node cluster: there is nowhere for
+# the evicted pods to go, so draining only means a longer outage.
 - name: "ALL | Determine whether this node still has to be upgraded"
   ansible.builtin.set_fact:
+    k3s_upgrade_drains: "{{ k3s_upgrade_drain_enabled | bool and k3s_cluster_hosts | length > 1 }}"
+    k3s_upgrade_node_ready: "{{ k3s_upgrade_node_fields[1] | default('') == 'True' }}"
     k3s_upgrade_needed: >-
-      {{ (k3s_upgrade_current_output.stdout | default('')
-          | regex_search('v[0-9]+[.][0-9]+[.][0-9]+[+]k3s[0-9]+')
-          | default('', true)) != k3s_release }}
+      {{ k3s_upgrade_from != k3s_release
+         or k3s_upgrade_node_fields[:2] != [k3s_release, 'True']
+         or (k3s_upgrade_node_fields | length > 2
+             and k3s_upgrade_drain_enabled | bool and k3s_cluster_hosts | length > 1) }}
+  vars:
+    k3s_upgrade_node_fields: "{{ (k3s_upgrade_node_state.stdout | default('')).split() }}"
 
+# No module, for the same reason as above.
+- name: "ALL | Ensure every other node is Ready before this one is touched"
+  ansible.builtin.command:
+    argv:
+      - "{{ k3s_binary }}"
+      - kubectl
+      - get
+      - nodes
+      - -o
+      - 'jsonpath={range .items[*]}{.metadata.name}={.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}'
+  environment:
+    KUBECONFIG: "{{ k3s_kubeconfig }}"
+  become: true
+  delegate_to: "{{ k3s_upgrade_api_host | default(inventory_hostname, true) }}"
+  register: k3s_upgrade_other_nodes
+  changed_when: false
+  check_mode: false
+  retries: 6
+  delay: 10
+  until:
+    - k3s_upgrade_other_nodes.stdout_lines | default([]) | length == k3s_cluster_hosts | length
+    - k3s_upgrade_other_nodes.stdout_lines | default([])
+      | reject('match', '^' ~ (k3s_node_name | regex_escape) ~ '=')
+      | reject('search', '=True$') | list | length == 0
+  when:
+    - k3s_upgrade_needed | bool
+    - k3s_upgrade_api_host | length > 0
+
+# No module takes a K3s snapshot. A node without a working API server cannot take
+# one either; its snapshot dates from the attempt that broke it.
 - name: "ALL | Take an etcd snapshot before touching this control-plane node"
   ansible.builtin.command:
     argv:
       - "{{ k3s_binary }}"
       - etcd-snapshot
       - save
+      - --etcd-server
+      - "https://127.0.0.1:{{ k3s_api_port }}"
       - --name
       - "pre-upgrade-{{ k3s_release | replace('+', '-') }}"
   become: true
@@ -64,9 +189,11 @@
     - k3s_upgrade_snapshot_before | bool
     - k3s_node_role == 'control-plane'
     - k3s_cluster_init | bool
+    - inventory_hostname in k3s_upgrade_api_hosts
 
-# Skipped on a single-node cluster: there is nowhere for the evicted pods to
-# go, so draining only means a longer outage than the restart itself.
+# No module: kubernetes.core.k8s_drain needs the Kubernetes Python client on the
+# node. A node that is not Ready is not drained, because nothing on it reports
+# that the pods have stopped.
 - name: "ALL | Drain the workloads off this node before upgrading it"
   ansible.builtin.command:
     argv:
@@ -81,12 +208,12 @@
   environment:
     KUBECONFIG: "{{ k3s_kubeconfig }}"
   become: true
-  delegate_to: "{{ k3s_init_host }}"
+  delegate_to: "{{ k3s_upgrade_api_host | default(inventory_hostname, true) }}"
   changed_when: true
   when:
     - k3s_upgrade_needed | bool
-    - k3s_upgrade_drain_enabled | bool
-    - k3s_cluster_hosts | length > 1
+    - k3s_upgrade_drains | bool
+    - k3s_upgrade_node_ready | bool
 
 - name: "ALL | Install the verified K3s binary for the target release"
   ansible.builtin.include_tasks: install-k3s-binary.yml
@@ -99,26 +226,47 @@
   become: true
   when: k3s_upgrade_needed | bool
 
-- name: "ALL | Wait for the upgraded node to be Ready again"
-  ansible.builtin.include_tasks: wait-node-ready.yml
-  when: k3s_upgrade_needed | bool
+# No module, for the same reason as above. Ready alone can still be the state from
+# before the restart, so the release has to match as well.
+- name: "ALL | Wait for the node to be Ready on the target release"
+  ansible.builtin.command:
+    argv:
+      - "{{ k3s_binary }}"
+      - kubectl
+      - get
+      - node
+      - "{{ k3s_node_name }}"
+      - -o
+      - 'jsonpath={.status.nodeInfo.kubeletVersion} {.status.conditions[?(@.type=="Ready")].status}'
+  environment:
+    KUBECONFIG: "{{ k3s_kubeconfig }}"
+  become: true
+  delegate_to: "{{ k3s_upgrade_api_host | default(inventory_hostname, true) }}"
+  register: k3s_upgrade_node_result
+  changed_when: false
+  retries: "{{ (k3s_wait_timeout | int / 10) | round | int }}"
+  delay: 10
+  until: k3s_upgrade_node_result.stdout | default('') == k3s_release ~ ' True'
+  when:
+    - k3s_upgrade_needed | bool
+    - not ansible_check_mode
 
+# No module: kubernetes.core.k8s_drain needs the Kubernetes Python client on the node.
 - name: "ALL | Allow workloads back onto this node"
   ansible.builtin.command:
     argv: ["{{ k3s_binary }}", kubectl, uncordon, "{{ k3s_node_name }}"]
   environment:
     KUBECONFIG: "{{ k3s_kubeconfig }}"
   become: true
-  delegate_to: "{{ k3s_init_host }}"
+  delegate_to: "{{ k3s_upgrade_api_host | default(inventory_hostname, true) }}"
   changed_when: true
   when:
     - k3s_upgrade_needed | bool
-    - k3s_upgrade_drain_enabled | bool
-    - k3s_cluster_hosts | length > 1
+    - k3s_upgrade_drains | bool
 
 # The health gate between nodes: the next node is not touched until the whole
 # cluster is Ready again, which is what makes this a rolling upgrade rather
-# than a simultaneous one.
+# than a simultaneous one. No module, for the same reason as above.
 - name: "ALL | Wait for the whole cluster to be Ready before moving to the next node"
   ansible.builtin.command:
     argv:
@@ -131,7 +279,7 @@
   environment:
     KUBECONFIG: "{{ k3s_kubeconfig }}"
   become: true
-  delegate_to: "{{ k3s_init_host }}"
+  delegate_to: "{{ k3s_upgrade_api_host | default(inventory_hostname, true) }}"
   register: k3s_upgrade_cluster_state
   changed_when: false
   check_mode: false
@@ -141,4 +289,3 @@
   until:
     - k3s_upgrade_cluster_state.stdout_lines | default([]) | length == k3s_cluster_hosts | length
     - k3s_upgrade_cluster_state.stdout_lines | default([]) | reject('equalto', 'True') | list | length == 0
-  when: k3s_upgrade_needed | bool

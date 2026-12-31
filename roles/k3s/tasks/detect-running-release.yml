@@ -40,3 +40,33 @@
          | reject('equalto', '')
          | community.general.version_sort
          | first | default('', true) }}
+
+- name: "ALL | Check whether this node holds etcd data"
+  ansible.builtin.stat:
+    path: "{{ k3s_server_dir }}/db/etcd/member"
+  become: true
+  register: k3s_etcd_member
+
+- name: "ALL | Record whether this node holds etcd data"
+  ansible.builtin.set_fact:
+    k3s_etcd_data_host: "{{ inventory_hostname if k3s_etcd_member.stat.exists else '' }}"
+
+# The bootstrap node starts a cluster of its own when it has no data yet. After it
+# has been rebuilt, that would be a second one next to the servers that are left.
+- name: "ALL | Ensure an empty bootstrap node does not start a second cluster"
+  ansible.builtin.assert:
+    that:
+      - k3s_etcd_data_hosts | length == 0 or k3s_init_host in k3s_etcd_data_hosts
+    fail_msg: >-
+      {{ k3s_init_host }} has no etcd data, but {{ k3s_etcd_data_hosts | join(', ') }}
+      already form a cluster. Set k3s_init_host to {{ k3s_etcd_data_hosts | first | default('') }}
+      in the inventory, so that {{ k3s_init_host }} joins that cluster instead of
+      starting a new one.
+    quiet: true
+  vars:
+    k3s_etcd_data_hosts: >-
+      {{ k3s_control_plane_hosts
+         | map('extract', hostvars)
+         | map(attribute='k3s_etcd_data_host', default='')
+         | reject('equalto', '') | list }}
+  run_once: true

@@ -5,6 +5,7 @@
 # Kubernetes client to every control-plane node's dependency list for nothing
 # more than a handful of reads.
 
+# No module, as said above.
 - name: "ALL | Collect the readiness of every node in the cluster"
   ansible.builtin.command:
     argv:
@@ -36,6 +37,7 @@
       reports: {{ k3s_validate_nodes.stdout_lines | join(', ') }}.
     quiet: true
 
+# No module, as said above.
 - name: "ALL | Wait for the cluster add-on deployments to become available"
   ansible.builtin.command:
     argv:
@@ -62,6 +64,7 @@
   loop_control:
     label: "{{ item.namespace }}/{{ item.name }}"
 
+# No module, as said above.
 - name: "ALL | Wait for the cluster add-on daemonsets to become fully scheduled"
   ansible.builtin.command:
     argv:
@@ -91,7 +94,9 @@
   loop_control:
     label: "{{ item.namespace }}/{{ item.name }}"
 
-- name: "ALL | Look for pods that are neither running nor finished"
+# Only in the namespaces of the cluster's own components: a broken application is
+# not a reason to refuse a change to the cluster. No module, as said above.
+- name: "ALL | Look for system pods that cannot start"
   ansible.builtin.command:
     argv:
       - "{{ k3s_binary }}"
@@ -99,7 +104,7 @@
       - get
       - pods
       - --all-namespaces
-      - --field-selector=status.phase!=Running,status.phase!=Succeeded
+      - --field-selector=status.phase=Pending
       - -o
       - 'jsonpath={range .items[*]}{.metadata.namespace}/{.metadata.name}={.status.phase}{"\n"}{end}'
   environment:
@@ -110,15 +115,18 @@
   check_mode: false
   retries: "{{ (k3s_wait_timeout | int / 20) | round | int }}"
   delay: 20
-  until: k3s_validate_unhealthy_pods.stdout | trim | length == 0
+  until: k3s_validate_unhealthy_pods.stdout_lines | default([])
+    | select('match', k3s_validate_namespace_pattern) | list | length == 0
 
 - name: "ALL | Ensure no system pod is stuck"
   ansible.builtin.assert:
     that:
-      - k3s_validate_unhealthy_pods.stdout | trim | length == 0
+      - k3s_validate_unhealthy_pods.stdout_lines
+        | select('match', k3s_validate_namespace_pattern) | list | length == 0
     fail_msg: >-
       Pods are not running:
-      {{ k3s_validate_unhealthy_pods.stdout_lines | join(', ') }}.
+      {{ k3s_validate_unhealthy_pods.stdout_lines
+         | select('match', k3s_validate_namespace_pattern) | join(', ') }}.
       Inspect them with
       `sudo {{ k3s_binary }} kubectl describe pod -n <namespace> <name>`.
     quiet: true

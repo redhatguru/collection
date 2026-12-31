@@ -20,6 +20,15 @@ data-dir: "{{ k3s_data_dir }}"
 # never part of this (world-readable-by-root-only but widely diffed) config.
 token-file: "{{ k3s_token_file }}"
 {% if k3s_node_role == 'control-plane' %}
+{% if k3s_agent_token_separate | bool %}
+
+# Workers join with a token that does not admit another control-plane node.
+agent-token-file: "{{ k3s_agent_token_file }}"
+{% endif %}
+{% if k3s_api_port | int != 6443 %}
+
+https-listen-port: {{ k3s_api_port | int }}
+{% endif %}
 {% if not k3s_is_init_host | bool %}
 
 # Registration endpoint used to join and re-join the cluster.

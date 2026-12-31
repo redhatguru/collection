@@ -1,0 +1,29 @@
+---
+- name: Verify that every node runs the new release
+  hosts: k8s_control_plane[0]
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Work out which releases this test uses"
+      ansible.builtin.include_tasks: ../tasks/discover-releases.yml
+
+    - name: "ALL | Collect the release and the state of every node"
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - get
+          - nodes
+          - -o
+          - 'jsonpath={range .items[*]}{.status.nodeInfo.kubeletVersion}{.spec.unschedulable}{"\n"}{end}'
+      become: true
+      register: k3s_test_node_releases
+      changed_when: false
+
+    - name: "ALL | Assert both nodes run it, and take workloads"
+      ansible.builtin.assert:
+        that: k3s_test_node_releases.stdout_lines == [k3s_test_target_version, k3s_test_target_version]
+        fail_msg: "{{ k3s_test_node_releases.stdout }}"
+
+- name: Verify the cluster as in the other scenarios
+  ansible.builtin.import_playbook: ../verify.yml

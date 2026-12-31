@@ -25,6 +25,7 @@
          else k3s_helm_latest_response.content | trim }}
   run_once: true
 
+# No module reports the version of the Helm binary.
 - name: "ALL | Check which Helm version is installed on this node"
   ansible.builtin.command:
     argv: ["{{ k3s_helm_binary }}", version, --template, "{{ '{{.Version}}' }}"]
@@ -79,6 +80,7 @@
   until: k3s_helm_archive_downloaded is not failed
   when: k3s_helm_version_output.stdout | default('') != k3s_helm_release
 
+# A dry run has not downloaded the archive.
 - name: "ALL | Install the Helm binary"
   ansible.builtin.unarchive:
     src: "/tmp/{{ k3s_helm_archive }}"
@@ -92,4 +94,6 @@
     group: root
     mode: "0755"
   become: true
-  when: k3s_helm_version_output.stdout | default('') != k3s_helm_release
+  when:
+    - k3s_helm_version_output.stdout | default('') != k3s_helm_release
+    - not ansible_check_mode

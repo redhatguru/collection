@@ -1,8 +1,8 @@
 ---
 # Nothing is piped into a shell here. The K3s binary is downloaded from the
 # official GitHub release and verified against that release's sha256sum file,
-# and the upstream install script is then run from disk with
-# INSTALL_K3S_SKIP_DOWNLOAD=true, so all it does is write the systemd unit.
+# and the install script of that same release, verified as well, is then run from
+# disk with INSTALL_K3S_SKIP_DOWNLOAD=true, so all it does is write the systemd unit.
 
 - name: "ALL | Install the verified K3s binary on a node that does not run K3s yet"
   ansible.builtin.include_tasks: install-k3s-binary.yml
@@ -10,8 +10,9 @@
 
 - name: "ALL | Download the official K3s install script"
   ansible.builtin.get_url:
-    url: "{{ k3s_install_script_url }}"
+    url: "{{ k3s_install_script_source }}"
     dest: "{{ k3s_config_dir }}/install.sh"
+    checksum: "{{ k3s_install_script_checksum | default('sha256:' ~ k3s_install_script_source ~ '.sha256sum', true) }}"
     owner: root
     group: root
     mode: "0700"
@@ -22,7 +23,7 @@
   until: k3s_install_script is not failed
   when: not k3s_unit_file.stat.exists
 
-# Runs once per node, guarded by the unit file it creates. With
+# No module installs K3s. Runs once per node, guarded by the unit file it creates. With
 # INSTALL_K3S_SKIP_DOWNLOAD the script neither downloads nor verifies anything
 # itself; it writes the systemd unit, sets up the kubectl/crictl symlinks and,
 # on SELinux hosts, installs the k3s-selinux policy from the Rancher

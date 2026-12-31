@@ -210,3 +210,31 @@ releases:
         - postgresql - Schedule the backup of a database with a dot in its name under a file name that cron on Debian reads.
         - postgresql - Let a dry run succeed when it changes the release or the port, and on a host without PostgreSQL.
         - postgresql - Refer to the example playbooks and inventory where they are.
+  5.0.0:
+    release_date: '2026-12-31'
+    changes:
+      release_summary: >-
+        The k3s role finishes an upgrade that stopped halfway, refuses changes that would stop or split the cluster, and
+        gives the workers of a new cluster a token of their own.
+      breaking_changes:
+        - k3s - The versions of Helm, MetalLB and cert-manager are fixed. A run brings an existing cluster to those versions. Set k3s_helm_version, k3s_metallb_chart_version or k3s_cert_manager_chart_version to keep another one.
+        - k3s - An upgrade needs k3s_version, and refuses an older release or a step of more than one minor release.
+        - k3s - Nodes download the install script from raw.githubusercontent.com instead of get.k3s.io, with a checksum. A k3s_install_script_url of your own needs a checksum too.
+        - k3s - Stop when k3s_token differs from the token of the cluster, when Ansible connects to another port than k3s_firewall_ssh_port, or when an empty bootstrap node would start a second cluster.
+        - k3s - Remove k3s_traefik_metrics_enabled. It was never used.
+      minor_changes:
+        - k3s - Let the workers of a new cluster join with k3s_agent_token instead of the token of the control plane. An existing cluster keeps its token.
+        - k3s - Check that every other node is Ready before a node is upgraded, also after an earlier attempt failed.
+        - k3s - Restart the bootstrap node first after a change in the configuration, and stop when it does not start.
+        - k3s - Specify every variable in meta/argument_specs.yml, and document each of them.
+      bugfixes:
+        - k3s - Finish the upgrade of a node that has the new binary but was not restarted, or is still cordoned, instead of skipping it.
+        - k3s - Let tags such as firewall and hardening run their tasks. They did nothing.
+        - k3s - Merge the extra values for a chart into the ones of the role, instead of replacing whole blocks such as the source ranges of Traefik.
+        - k3s - Remove storage classes, NetworkPolicies and ClusterIssuers from the cluster when the last one is taken out of the inventory. Remove classes that an earlier release left behind by hand.
+        - k3s - Only wait for the pods of the cluster itself at the end of a run, not for those of applications.
+        - k3s - Make K3s listen on k3s_api_port.
+        - k3s - Refresh the chart repositories, so that a newer chart version can be found.
+        - k3s - Open the SSH port in firewalld before firewalld is started.
+        - k3s - Let a dry run succeed when it would install another version of Helm.
+        - k3s - Correct the steps for disaster recovery in the README.

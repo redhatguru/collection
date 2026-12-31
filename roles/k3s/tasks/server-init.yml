@@ -11,6 +11,7 @@
     port: "{{ k3s_api_port | int }}"
     timeout: "{{ k3s_wait_timeout | int }}"
 
+# No module: uri would need the client certificate from the kubeconfig as files.
 - name: "ALL | Wait for the API server to report itself ready"
   ansible.builtin.command:
     argv: ["{{ k3s_binary }}", kubectl, get, --raw, /readyz]

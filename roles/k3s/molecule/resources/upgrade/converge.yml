@@ -1,0 +1,15 @@
+---
+- name: Choose the releases for this test
+  hosts: all
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Work out which releases this test uses"
+      ansible.builtin.include_tasks: ../tasks/discover-releases.yml
+
+    - name: "ALL | Ensure the cluster is built one minor release back"
+      ansible.builtin.set_fact:
+        k3s_version: "{{ k3s_test_initial_version }}"
+
+- name: Build the cluster and deploy the application
+  ansible.builtin.import_playbook: ../converge.yml

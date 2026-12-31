@@ -1,5 +1,6 @@
 ---
-# Three-node HA control plane plus a dedicated worker, on Rocky Linux 9.
+# Three-node HA control plane plus a dedicated worker, on Rocky Linux 9 and Ubuntu
+# 24.04, so that the rules between the nodes are tested for firewalld and for ufw.
 #
 # The same role and the same converge playbook as the single-node scenarios —
 # only the inventory differs, which is the whole claim this scenario exists to
@@ -29,7 +30,7 @@ platforms:
     config_options:
       ssh.insert_key: false
   - name: k8s-ha-02
-    box: bento/rockylinux-9
+    box: bento/ubuntu-24.04
     memory: 3072
     cpus: 2
     groups:
@@ -55,7 +56,7 @@ platforms:
     config_options:
       ssh.insert_key: false
   - name: k8s-ha-04
-    box: bento/rockylinux-9
+    box: bento/ubuntu-24.04
     memory: 2048
     cpus: 2
     groups:

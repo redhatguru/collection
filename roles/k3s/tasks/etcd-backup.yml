@@ -3,7 +3,7 @@
 # is no cron job to install here — only the directory it writes them to, kept
 # root-only because an etcd snapshot contains every Secret in the cluster.
 #
-# Restore procedure: docs/architecture.md, "Disaster recovery".
+# Restore procedure: README.md, "Disaster recovery".
 
 - name: "ALL | Ensure the etcd snapshot directory exists and is root-only"
   ansible.builtin.file:

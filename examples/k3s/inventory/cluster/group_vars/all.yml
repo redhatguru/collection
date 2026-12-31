@@ -17,6 +17,9 @@ k3s_cluster_init: true
 # Keep this in Ansible Vault. With a fixed token a rebuilt node rejoins the
 # existing cluster instead of needing the token read off a surviving node.
 # k3s_token: "{{ vault_k3s_token }}"
+# The workers join with a token of their own, which does not admit control-plane
+# nodes. Left out, the role generates one. It cannot be changed later.
+# k3s_agent_token: "{{ vault_k3s_agent_token }}"
 
 # Address new nodes register against. The default is the first control-plane
 # node, which is a single point of failure for *joining* — running nodes are

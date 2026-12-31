@@ -1,0 +1,28 @@
+---
+# No module reads this without the Kubernetes Python client on the node.
+- name: "ALL | Wait for the ingress to be given an external address"
+  ansible.builtin.command:
+    argv:
+      - "{{ k3s_binary }}"
+      - kubectl
+      - get
+      - service
+      - traefik
+      - -n
+      - "{{ k3s_traefik_namespace }}"
+      - -o
+      - "jsonpath={.status.loadBalancer.ingress[0].ip}"
+  environment:
+    KUBECONFIG: "{{ k3s_kubeconfig }}"
+  become: true
+  register: k3s_traefik_service_address
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  retries: 30
+  delay: 5
+  until: k3s_traefik_service_address.stdout | default('') | length > 0
+
+- name: "ALL | Record the address the ingress hostnames have to point at"
+  ansible.builtin.set_fact:
+    k3s_ingress_address: "{{ k3s_traefik_service_address.stdout | trim }}"

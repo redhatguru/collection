@@ -53,6 +53,7 @@ firewall on cannot drop the session the play is running over.
 | TLS everywhere, correct SANs | `tls-san` from the inventory | `k3s_api_extra_tls_san` |
 | kubeconfig not world-readable | `write-kubeconfig-mode: "0600"` | `k3s_write_kubeconfig_mode` |
 | Token never in a config file | A root-only file, referenced as `token-file` | `k3s_token` |
+| Workers cannot add a control-plane node | A separate agent token | `k3s_agent_token` |
 | NetworkPolicies enforced | K3s' policy controller left enabled | `k3s_network_policy_controller_enabled` |
 | No NodePorts | Off by default | `k3s_firewall_nodeport_enabled` |
 | Ingress TLS 1.2 minimum, HTTP redirected | Traefik chart values | `k3s_traefik_tls_min_version` |
@@ -160,16 +161,20 @@ is what `network_policy.extra` is for.
 
 ## Secrets
 
-- `k3s_token` belongs in Ansible Vault. It is written to a
-  root-only file and referenced as `token-file`, so it never appears in
+- `k3s_token` belongs in Ansible Vault. It gives its holder full access to the
+  cluster, and only the control-plane nodes get it; workers join with
+  `k3s_agent_token`, except in a cluster that was built before release 5.0.0.
+  It is written to a root-only file and referenced as `token-file`, so it never appears in
   `config.yaml` — a file that gets diffed, copied into tickets and pasted into
   chat.
 - Tasks that handle it are `no_log`, including the token slurp, the token file
   write and the Secret applies.
 - When no token is supplied, one is generated with
-  `community.general.random_string` and reused on later runs. That works, but a
-  vaulted token is what makes a rebuilt node able to rejoin without reading the
-  token off a surviving node.
+  `community.general.random_string` and reused on later runs. That works, but then
+  the only copies are on the control-plane nodes, and an etcd snapshot cannot be
+  restored without it.
+- A `k3s_token` that differs from the token of the cluster is refused, because K3s
+  does not start with it.
 - Secret values in an application definition should come from Vault. They are
   base64-encoded into `data` — not for secrecy, base64 is not encryption, but
   because `stringData` is write-only and would make the object report as
@@ -198,9 +203,9 @@ Security settings that break the thing they protect are not security settings.
   certificate does not become a reason to turn verification off.
 - **The firewall is never disabled**, including on RHEL, where that is the
   usual workaround.
-- **Nothing is piped into a shell.** The K3s binary and the Helm archive are
-  verified against published SHA-256 checksums; the upstream install script
-  runs from disk with `INSTALL_K3S_SKIP_DOWNLOAD=true`.
+- **Nothing is piped into a shell.** The K3s binary, the install script of the same
+  release and the Helm archive are verified against published SHA-256 checksums.
+  The script runs from disk with `INSTALL_K3S_SKIP_DOWNLOAD=true`.
 - **SELinux stays enforcing.** The `k3s-selinux` policy is installed instead.
 - **No NodePorts and no per-application LoadBalancer by default.** With Traefik
   routing on hostname, neither is needed, and both widen the exposed surface.

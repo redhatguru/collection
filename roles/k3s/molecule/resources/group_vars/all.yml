@@ -49,6 +49,12 @@ k3s_traefik_loadbalancer_ip: "{{ k3s_test_subnet_prefix }}.100"
 # mean something.
 k3s_traefik_http_redirect_enabled: false
 
+# Next to keys the role writes itself. verify.yml checks that those are still there.
+k3s_traefik_extra_values:
+  service:
+    labels:
+      molecule: "merged"
+
 k3s_validate_ingress_hosts:
   - host: hello.example.local
     path: /

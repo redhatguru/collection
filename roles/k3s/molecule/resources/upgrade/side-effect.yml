@@ -1,0 +1,113 @@
+---
+- name: Try the upgrades the role has to refuse
+  hosts: k8s_control_plane
+  serial: 1
+  gather_facts: true
+  vars:
+    k3s_upgrade_enabled: true
+
+  tasks:
+    - name: "ALL | Work out which releases this test uses"
+      ansible.builtin.include_tasks: ../tasks/discover-releases.yml
+
+    - name: "ALL | Ensure no release, a large step and a step back are refused"
+      ansible.builtin.include_tasks: ../tasks/refused-upgrade.yml
+      loop:
+        - {version: "", message: needs both}
+        - {version: v1.99.0+k3s1, message: one minor release}
+        - {version: v1.20.0+k3s1, message: one minor release}
+      loop_control:
+        loop_var: k3s_test_refusal
+
+    - name: "RHEL | Ensure the worker is down"
+      ansible.builtin.systemd_service:
+        name: k3s-agent
+        state: stopped
+      become: true
+      delegate_to: k8s-up-02
+
+    - name: "ALL | Wait until the cluster has noticed"
+      ansible.builtin.command:
+        argv: [/usr/local/bin/k3s, kubectl, wait, --for=condition=Ready=Unknown, node/k8s-up-02, --timeout=180s]
+      become: true
+      changed_when: false
+
+    - name: "ALL | Ensure an upgrade is refused while another node is down"
+      ansible.builtin.include_tasks: ../tasks/refused-upgrade.yml
+      vars:
+        k3s_test_refusal:
+          version: "{{ k3s_test_target_version }}"
+          message: k8s-up-02=Unknown
+
+    - name: "RHEL | Ensure the worker is back"
+      ansible.builtin.systemd_service:
+        name: k3s-agent
+        state: started
+      become: true
+      delegate_to: k8s-up-02
+
+    - name: "ALL | Wait until the cluster has noticed that as well"
+      ansible.builtin.command:
+        argv: [/usr/local/bin/k3s, kubectl, wait, --for=condition=Ready, node/k8s-up-02, --timeout=180s]
+      become: true
+      changed_when: false
+
+- name: Leave every node halfway an upgrade
+  hosts: all
+  gather_facts: true
+
+  tasks:
+    - name: "ALL | Work out which releases this test uses"
+      ansible.builtin.include_tasks: ../tasks/discover-releases.yml
+
+    - name: "ALL | Ensure the new binary is installed, without a restart"
+      ansible.builtin.include_role:
+        name: k3s
+        tasks_from: install-k3s-binary.yml
+      vars:
+        k3s_release: "{{ k3s_test_target_version }}"
+
+    - name: "ALL | Ensure the node is still cordoned"
+      ansible.builtin.command:
+        argv: [/usr/local/bin/k3s, kubectl, cordon, "{{ ansible_facts['hostname'] }}"]
+      become: true
+      changed_when: true
+      delegate_to: k8s-up-01
+
+    # What an attempt leaves behind when the restart of the server failed.
+    - name: "DEBIAN | Ensure K3s is not running on the control-plane node"
+      ansible.builtin.systemd_service:
+        name: k3s
+        state: stopped
+      become: true
+      when: inventory_hostname == 'k8s-up-01'
+
+- name: Finish the upgrade of the control-plane node
+  hosts: k8s_control_plane
+  serial: 1
+  gather_facts: true
+  vars:
+    k3s_upgrade_enabled: true
+
+  tasks:
+    - name: "ALL | Upgrade this control-plane node"
+      ansible.builtin.include_role:
+        name: k3s
+        tasks_from: upgrade.yml
+      vars:
+        k3s_version: "{{ k3s_test_target_version }}"
+
+- name: Finish the upgrade of the worker
+  hosts: k8s_workers
+  serial: 1
+  gather_facts: true
+  vars:
+    k3s_upgrade_enabled: true
+
+  tasks:
+    - name: "ALL | Upgrade this worker"
+      ansible.builtin.include_role:
+        name: k3s
+        tasks_from: upgrade.yml
+      vars:
+        k3s_version: "{{ k3s_test_target_version }}"

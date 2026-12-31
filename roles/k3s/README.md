@@ -89,12 +89,13 @@ replica without a disruption budget, and etcd runs as a single member.
 2. Requirements
 ---------------
 
-- `ansible-core` >= 2.15 on the controller
+- `ansible-core` >= 2.19 on the controller, which the release of
+  `community.general` in `requirements.yml` needs
 - Collections: `ansible.posix`, `community.general`, `kubernetes.core`
   (`ansible-galaxy collection install -r requirements.yml`)
 - Each node reachable with `become: true`
 - Outbound HTTPS from each node to `github.com`, `update.k3s.io`,
-  `get.k3s.io`, `get.helm.sh`, `rpm.rancher.io` (SELinux policy on RHEL),
+  `raw.githubusercontent.com`, `get.helm.sh`, `rpm.rancher.io` (SELinux policy on RHEL),
   the chart repositories, and the container registries
 - Minimum per node (adjustable, see `k3s_preflight_*`): 2 vCPU,
   1536 MB RAM, 10 GB free under `/var`
@@ -147,7 +148,7 @@ The derived topology:
 | Control plane | Workers | `k3s_topology` | Result |
 | --- | --- | --- | --- |
 | 1 | 0 | `single-node` | Everything on one host, Traefik ×1 |
-| 1 | 1+ | `single-server` | One API server, workloads on the workers |
+| 1 | 1+ | `single-server` | One API server, workloads on every node unless `k3s_taint_control_plane` is set |
 | 3, 5, 7… | 0+ | `ha` | Embedded etcd quorum, Traefik spread over nodes |
 
 Rejected by `assert`, with the reason:
@@ -169,8 +170,11 @@ Rejected by `assert`, with the reason:
 - **Two default StorageClasses** — which class a PVC without an explicit
   `storageClassName` gets would become unpredictable.
 
-Ready-made examples: [`inventories/lab-single-node`](../../inventories/lab-single-node)
-and [`inventories/lab-ha`](../../inventories/lab-ha).
+- **An empty bootstrap node next to servers that have data** — it would start a
+  second cluster. See [Disaster recovery](#21-disaster-recovery).
+
+Ready-made examples: [`examples/k3s/inventory/single`](../../examples/k3s/inventory/single)
+and [`examples/k3s/inventory/cluster`](../../examples/k3s/inventory/cluster).
 
 5. Variables
 ------------
@@ -189,45 +193,240 @@ the prefix.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `k3s_control_plane_group` | `k8s_control_plane` | Inventory group holding the control-plane nodes |
-| `k3s_worker_group` | `k8s_workers` | Inventory group holding the workers |
-| `k3s_init_host` | first control-plane host | Node that bootstraps the cluster and runs all cluster-wide API work |
+| `k3s_control_plane_group` | `k8s_control_plane` | Inventory group with the control-plane nodes |
+| `k3s_worker_group` | `k8s_workers` | Inventory group with the workers |
+| `k3s_init_host` | first control-plane host | Node that starts the cluster and runs the cluster-wide tasks |
 | `k3s_allow_control_plane_as_worker` | `false` | Accept a host in both groups |
-| `k3s_taint_control_plane` | `false` | `CriticalAddonsOnly=true:NoExecute`, keeping workloads off the control plane |
+| `k3s_taint_control_plane` | `false` | Keep workloads off the control plane with the taint `CriticalAddonsOnly=true:NoExecute` |
 | `k3s_node_name` | the host's hostname | Name this node registers under |
-| `k3s_node_ip` | default-route address | Address the cluster reaches this node on |
-| `k3s_node_external_ip` | `""` | Public address when it differs (NAT) |
-| `k3s_api_registration_address` | bootstrap node's address | Endpoint nodes join through; point at a VIP for a fully HA endpoint |
-| `k3s_api_extra_tls_san` | `[]` | Extra names on the API server certificate |
+| `k3s_node_ip` | address of the default route | Address the cluster reaches this node on |
+| `k3s_node_external_ip` | `""` | Public address, when it differs from `k3s_node_ip` |
+| `k3s_api_registration_address` | address of `k3s_init_host` | Address nodes join through. Point it at a VIP for an endpoint that survives the loss of a node |
+| `k3s_api_port` | `6443` | Port of the Kubernetes API on the control-plane nodes |
+| `k3s_api_extra_tls_san` | `[]` | Extra names and addresses on the certificate of the API server |
 
 ### K3s
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `k3s_version` | `""` | Exact release, e.g. `v1.31.5+k3s1`. Empty resolves `k3s_channel` when the cluster is first built. Never changes a running cluster: see [§19](#19-upgrade) |
-| `k3s_channel` | `stable` | Release channel used when no version is pinned |
-| `k3s_token` | `""` | Shared cluster secret — supply from Ansible Vault |
-| `k3s_cluster_init` | `true` | Embedded etcd rather than sqlite |
-| `k3s_cluster_cidr` | `10.42.0.0/16` | Pod network |
-| `k3s_service_cidr` | `10.43.0.0/16` | Service network |
-| `k3s_flannel_backend` | `vxlan` | `vxlan`, `host-gw`, `wireguard-native` or `none` |
-| `k3s_flannel_iface` | `""` | Interface for pod traffic between nodes; empty uses the one that holds `k3s_node_ip` |
-| `k3s_write_kubeconfig_mode` | `"0600"` | Root-only kubeconfig on the node |
-| `k3s_extra_config` | `{}` | Merged verbatim into `config.yaml` for options this role does not model |
+| `k3s_version` | `""` | Exact release, such as `v1.37.4+k3s1`. Empty uses `k3s_channel` for a new cluster. A normal run never changes a running cluster: see [§19](#19-upgrade) |
+| `k3s_channel` | `stable` | Release channel used when `k3s_version` is empty |
+| `k3s_channel_url` | `https://update.k3s.io/v1-release/channels` | Location of the channel server |
+| `k3s_release_url` | `https://github.com/k3s-io/k3s/releases/download` | Location of the K3s binaries and their checksums |
+| `k3s_install_script_url` | `""` | Location of the install script. Empty takes the one from the source of the release |
+| `k3s_install_script_checksum` | `""` | Checksum of the install script, as `sha256:<hash>`. Empty reads it from `<url>.sha256sum` |
+| `k3s_bin_dir` | `/usr/local/bin` | Directory of the K3s binary |
+| `k3s_cluster_init` | `true` | Use embedded etcd instead of sqlite |
+| `k3s_token` | `""` | Secret of the control plane, from Ansible Vault. Empty keeps the token of an existing cluster, or generates one. A value that differs from the token of the cluster is refused |
+| `k3s_token_file` | `/etc/rancher/k3s/token` | File K3s reads its token from |
+| `k3s_agent_token` | `""` | Secret the workers join with, from Ansible Vault. Empty keeps the one of an existing cluster, or generates one. It cannot be changed later |
+| `k3s_agent_token_file` | `/etc/rancher/k3s/agent-token` | File the control-plane nodes read the agent token from |
+| `k3s_data_dir` | `/var/lib/rancher/k3s` | Directory with the data of K3s |
+| `k3s_config_dir` | `/etc/rancher/k3s` | Directory with the configuration of K3s |
+| `k3s_write_kubeconfig_mode` | `0600` | Mode of the kubeconfig that K3s writes on the control-plane nodes |
+| `k3s_cluster_cidr` | `10.42.0.0/16` | Network of the pods |
+| `k3s_service_cidr` | `10.43.0.0/16` | Network of the services |
+| `k3s_cluster_dns` | `10.43.0.10` | Address of the cluster DNS, within `k3s_service_cidr` |
+| `k3s_cluster_domain` | `cluster.local` | DNS domain of the cluster |
+| `k3s_flannel_backend` | `vxlan` | Backend for the traffic between pods on different nodes: `vxlan`, `host-gw`, `wireguard-native` or `none` |
+| `k3s_flannel_iface` | `""` | Interface for that traffic. Empty uses the one that holds `k3s_node_ip` |
+| `k3s_network_policy_controller_enabled` | `true` | Enforce NetworkPolicies with the controller of K3s |
+| `k3s_servicelb_enabled` | `false` | Use the load balancer of K3s instead of MetalLB |
+| `k3s_metrics_server_enabled` | `true` | Install metrics-server |
+| `k3s_disable_extra` | `[]` | More components of K3s to switch off, such as `coredns` |
+| `k3s_extra_config` | `{}` | Settings added as they are to `config.yaml`, for options this role does not have |
+| `k3s_extra_server_args` | `[]` | Lines added as they are to `config.yaml` on the control-plane nodes |
+| `k3s_extra_agent_args` | `[]` | Lines added as they are to `config.yaml` on the workers |
+| `k3s_extra_kubelet_args` | `[]` | Extra arguments for the kubelet |
+| `k3s_extra_apiserver_args` | `[]` | Extra arguments for the API server |
 
-### Components
+### kubeconfig
 
-| Variable | Default |
-| --- | --- |
-| `k3s_metallb_enabled` | `true` |
-| `k3s_traefik_enabled` | `true` |
-| `k3s_cert_manager_enabled` | `false` |
-| `k3s_metrics_server_enabled` | `true` |
-| `k3s_storage_local_path_enabled` | `true` |
-| `k3s_servicelb_enabled` | `false` |
-| `k3s_etcd_backup_enabled` | `true` |
-| `k3s_network_policy_enabled` | `true` |
-| `k3s_helm_enabled` | `true` |
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `k3s_kubeconfig_user` | the user Ansible connects as | User that gets `~/.kube/config` on the control-plane nodes. Empty installs none |
+| `k3s_kubeconfig_mode` | `0600` | Mode of that file |
+| `k3s_kubeconfig_fetch` | `false` | Copy the kubeconfig to the Ansible controller. It gives full access to the cluster |
+| `k3s_kubeconfig_fetch_path` | `""` | File on the controller to copy it to |
+
+### Operating system
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `k3s_os_prepare_enabled` | `true` | Prepare the operating system: packages, kernel modules, sysctl and time |
+| `k3s_manage_hostname` | `true` | Set the hostname to `k3s_node_name` |
+| `k3s_manage_etc_hosts` | `true` | Keep every cluster node in `/etc/hosts` |
+| `k3s_manage_time_sync` | `true` | Install and start chrony |
+| `k3s_require_time_sync` | `true` | Stop when the clock is not synchronised |
+| `k3s_kernel_modules` | `["overlay", "br_netfilter"]` | Kernel modules to load, now and at boot |
+| `k3s_sysctl_settings` | see defaults | Kernel parameters the container network needs |
+| `k3s_os_limits` | `[]` | Entries for `/etc/security/limits.d`, each with `domain`, `limit_type`, `limit_item` and `value` |
+
+### Firewall
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `k3s_firewall_enabled` | `true` | Manage the host firewall |
+| `k3s_firewall_backend` | `""` | `firewalld` or `ufw`. Empty uses the one of the OS family |
+| `k3s_firewall_manage_state` | `true` | Install and start the firewall as well |
+| `k3s_firewall_zone` | `""` | firewalld zone for the rules. Empty uses the default zone |
+| `k3s_firewall_ssh_port` | `22` | Port sshd listens on. The run stops when Ansible connects to another one |
+| `k3s_firewall_ssh_sources` | `[]` | Networks that may use SSH. Empty means any |
+| `k3s_firewall_api_sources` | `[]` | Networks that may use the Kubernetes API. Empty means any |
+| `k3s_firewall_ingress_sources` | `[]` | Networks that may use the ingress. Empty means any |
+| `k3s_firewall_ingress_ports` | `[80, 443]` | Ports of the ingress |
+| `k3s_firewall_cluster_sources_extra` | `[]` | Extra networks to trust like the pod and service networks |
+| `k3s_firewall_extra_tcp_ports` | `[]` | Extra TCP ports to open |
+| `k3s_firewall_extra_udp_ports` | `[]` | Extra UDP ports to open |
+| `k3s_firewall_nodeport_enabled` | `false` | Open the NodePort range |
+| `k3s_firewall_nodeport_range` | `30000-32767` | The NodePort range |
+
+### Hardening
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `k3s_hardening_enabled` | `true` | Master switch for this section |
+| `k3s_disable_swap` | `true` | Turn swap off, now and at boot |
+| `k3s_disable_unused_services` | `true` | Mask services that break the container network, such as `nm-cloud-setup` |
+| `k3s_sysctl_hardening_enabled` | `true` | Apply `k3s_sysctl_hardening_settings` |
+| `k3s_sysctl_hardening_settings` | see defaults | Kernel parameters: no redirects, no source routing, SYN cookies, martian logging |
+| `k3s_file_permissions_hardening` | `true` | Make credentials, keys and the datastore readable by root only |
+| `k3s_secrets_encryption_enabled` | `true` | Encrypt Secrets at rest in etcd |
+| `k3s_protect_kernel_defaults` | `true` | Make the kubelet refuse to start instead of changing kernel parameters |
+| `k3s_protect_kernel_sysctls` | see defaults | The kernel parameters it then needs |
+| `k3s_api_audit_enabled` | `true` | Write an audit log of the API server |
+| `k3s_audit_log_max_age` | `30` | Days to keep an audit log |
+| `k3s_audit_log_max_backup` | `10` | Number of old audit logs to keep |
+| `k3s_audit_log_max_size` | `100` | Size in MB at which the audit log is rotated |
+| `k3s_audit_policy_rules` | `[]` | Rules of the audit policy. Empty uses the rules in `vars/main.yml`, which never log the contents of a Secret |
+| `k3s_pod_security_enabled` | `true` | Set cluster-wide defaults for Pod Security Admission |
+| `k3s_pod_security_enforce` | `baseline` | Level that is enforced: `privileged`, `baseline` or `restricted` |
+| `k3s_pod_security_audit` | `restricted` | Level that is written to the audit log |
+| `k3s_pod_security_warn` | `restricted` | Level that gives the user a warning |
+| `k3s_pod_security_exempt_namespaces` | `["kube-system", "kube-node-lease", "kube-public"]` | Namespaces without these defaults. The one of MetalLB is added |
+
+### Network policies
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `k3s_network_policy_enabled` | `true` | Manage the NetworkPolicies of `k3s_network_policy_namespaces` |
+| `k3s_network_policy_namespaces` | `[]` | Namespaces that deny all traffic except DNS, the ingress and the API |
+| `k3s_network_policy_ingress_namespace` | `k3s_traefik_namespace` | Namespace of the ingress controller, which may reach those pods |
+| `k3s_network_policy_allow_api_server` | `true` | Let those pods reach the Kubernetes API |
+
+### Helm
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `k3s_helm_enabled` | `true` | Install Helm on the control-plane nodes. The add-ons below need it |
+| `k3s_helm_version` | `v4.3.3` | Release of Helm. Empty installs the newest, on every run |
+| `k3s_helm_release_url` | `https://get.helm.sh` | Location of the Helm archives and their checksums |
+| `k3s_helm_latest_version_url` | `https://get.helm.sh/helm-latest-version` | Location of the number of the newest release |
+| `k3s_helm_bin_dir` | `/usr/local/bin` | Directory of the Helm binary |
+
+### MetalLB
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `k3s_metallb_enabled` | `true` | Install MetalLB |
+| `k3s_metallb_namespace` | `metallb-system` | Namespace of MetalLB |
+| `k3s_metallb_chart_repo_name` | `metallb` | Name of the chart repository on the node |
+| `k3s_metallb_chart_repo_url` | `https://metallb.github.io/metallb` | Location of the chart repository |
+| `k3s_metallb_chart_ref` | `metallb/metallb` | Chart to install |
+| `k3s_metallb_chart_version` | `0.16.2` | Version of the chart. Empty installs the newest, on every run |
+| `k3s_metallb_mode` | `layer2` | `layer2` or `bgp` |
+| `k3s_metallb_address_pools` | `[]` | Addresses to hand out, required with MetalLB: see [§9](#9-metallb) |
+| `k3s_metallb_bgp_peers` | `[]` | BGP peers, required with mode `bgp` |
+| `k3s_metallb_frr_enabled` | `false` | Use FRR for BGP |
+| `k3s_metallb_extra_values` | `{}` | Values merged into the ones this role writes for the chart |
+
+### Traefik
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `k3s_traefik_enabled` | `true` | Install Traefik |
+| `k3s_traefik_namespace` | `traefik` | Namespace of Traefik |
+| `k3s_traefik_chart_repo_name` | `traefik` | Name of the chart repository on the node |
+| `k3s_traefik_chart_repo_url` | `https://traefik.github.io/charts` | Location of the chart repository |
+| `k3s_traefik_chart_ref` | `traefik/traefik` | Chart to install |
+| `k3s_traefik_chart_version` | `43.4.0` | Version of the chart |
+| `k3s_traefik_ingress_class` | `traefik` | Name of the IngressClass |
+| `k3s_traefik_ingress_class_is_default` | `true` | Make it the default IngressClass |
+| `k3s_traefik_replicas` | `""` | Number of replicas. Empty runs one per node that takes workloads, up to `k3s_traefik_max_replicas` |
+| `k3s_traefik_max_replicas` | `3` | Highest number of replicas when `k3s_traefik_replicas` is empty |
+| `k3s_traefik_pod_anti_affinity` | `true` | Prefer another node for each replica |
+| `k3s_traefik_topology_spread` | `true` | Spread the replicas evenly over the nodes |
+| `k3s_traefik_pdb_min_available` | `1` | Replicas that stay up during a drain, with more than one replica |
+| `k3s_traefik_loadbalancer_ip` | `""` | Address of the ingress. Empty takes a free one from the pool |
+| `k3s_traefik_address_pool` | `""` | MetalLB pool to take the address from |
+| `k3s_traefik_external_traffic_policy` | `Cluster` | `Cluster` or `Local`: see [§10](#10-traefik) |
+| `k3s_traefik_http_redirect_enabled` | `true` | Redirect HTTP to HTTPS |
+| `k3s_traefik_tls_min_version` | `VersionTLS12` | Lowest TLS version |
+| `k3s_traefik_default_tls_secret` | `""` | Secret with the default certificate. Empty uses the self-signed one of Traefik |
+| `k3s_traefik_dashboard_enabled` | `false` | Enable the dashboard |
+| `k3s_traefik_log_level` | `INFO` | Log level |
+| `k3s_traefik_access_log_enabled` | `false` | Write an access log |
+| `k3s_traefik_resources` | see defaults | Resource requests and limits |
+| `k3s_traefik_extra_values` | `{}` | Values merged into the ones this role writes for the chart |
+
+### cert-manager
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `k3s_cert_manager_enabled` | `false` | Install cert-manager |
+| `k3s_cert_manager_namespace` | `cert-manager` | Namespace of cert-manager |
+| `k3s_cert_manager_chart_repo_name` | `jetstack` | Name of the chart repository on the node |
+| `k3s_cert_manager_chart_repo_url` | `https://charts.jetstack.io` | Location of the chart repository |
+| `k3s_cert_manager_chart_ref` | `jetstack/cert-manager` | Chart to install |
+| `k3s_cert_manager_chart_version` | `v1.22.0` | Version of the chart. Empty installs the newest, on every run |
+| `k3s_cert_manager_extra_values` | `{}` | Values merged into the ones this role writes for the chart |
+| `k3s_cert_manager_issuers` | `[]` | ClusterIssuers to create: see [§12](#12-tls) |
+| `k3s_cert_manager_raw_issuers` | `[]` | Complete manifests, for issuers this role does not have |
+| `k3s_cert_manager_acme_servers` | Let's Encrypt | Locations of the ACME servers that `acme_server` refers to |
+
+### Storage
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `k3s_storage_enabled` | `true` | Manage the storage classes |
+| `k3s_storage_local_path_enabled` | `true` | Use the local-path provisioner of K3s as the default class |
+| `k3s_storage_local_path` | `/var/lib/rancher/k3s/storage` | Directory for its volumes |
+| `k3s_storage_extra_classes` | `[]` | Extra StorageClasses: see [§17](#17-storage) |
+
+### etcd snapshots
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `k3s_etcd_backup_enabled` | `true` | Take scheduled snapshots |
+| `k3s_etcd_backup_schedule` | `0 */12 * * *` | Schedule, in cron format |
+| `k3s_etcd_backup_retention` | `10` | Number of snapshots to keep |
+| `k3s_etcd_backup_dir` | `/var/lib/rancher/k3s/server/db/snapshots` | Directory for the snapshots |
+
+### Upgrade
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `k3s_upgrade_enabled` | `false` | Allow an upgrade |
+| `k3s_upgrade_drain_enabled` | `true` | Drain a node before its upgrade |
+| `k3s_upgrade_drain_timeout` | `300` | Seconds a drain may take |
+| `k3s_upgrade_snapshot_before` | `true` | Take an etcd snapshot before the upgrade of a control-plane node |
+
+### Checks and general
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `k3s_preflight_enabled` | `true` | Check the hosts and the inventory first |
+| `k3s_preflight_min_cpu` | `2` | Lowest number of vCPUs |
+| `k3s_preflight_min_memory_mb` | `1536` | Lowest amount of memory, in MB |
+| `k3s_preflight_min_disk_free_mb` | `10240` | Lowest amount of free disk space, in MB |
+| `k3s_preflight_disk_path` | `/var` | Mount point to measure that on |
+| `k3s_preflight_check_node_connectivity` | `true` | Check that the nodes can reach each other. Skipped when SSH is limited to `k3s_firewall_ssh_sources` |
+| `k3s_validate_enabled` | `true` | Check the cluster at the end of the run |
+| `k3s_validate_ingress_hosts` | `[]` | Hostnames to request through the ingress, each with `host`, and optionally `path` and `status` |
+| `k3s_download_retries` | `5` | Attempts for each download |
+| `k3s_download_delay` | `5` | Seconds between those attempts |
+| `k3s_wait_timeout` | `600` | Seconds to wait for a node, a chart or the API server |
+| `k3s_debug` | `false` | Print all nodes, pods, services and ingresses in the report |
 
 K3s' bundled Traefik is **always** disabled, regardless of
 `k3s_traefik_enabled`: K3s deploys it through its own HelmChart addon,
@@ -239,7 +438,12 @@ chart can. This role installs Traefik with Helm instead.
 `preflight`, `os`, `hardening`, `firewall`, `k3s`, `cluster`, `kubeconfig`,
 `helm`, `storage`, `metallb`, `traefik`, `cert-manager`, `network-policies`,
 `etcd-backup`, `validate`, `report`, and `upgrade` (which also carries `never`,
-so it is unreachable unless asked for explicitly).
+so it is unreachable unless asked for explicitly). A tag runs that part and what it
+needs to know about the nodes; it does not install what an earlier part would have.
+
+```bash
+ansible-playbook -i <inventory> examples/k3s/k3s.yml --tags firewall
+```
 
 6. Single-node installation
 ---------------------------
@@ -266,7 +470,7 @@ k3s_firewall_api_sources: ["10.10.0.0/16"]
 
 ```bash
 ansible-galaxy collection install -r requirements.yml
-ansible-playbook -i inventories/lab/hosts.yml playbooks/k3s.yml
+ansible-playbook -i inventories/lab/hosts.yml examples/k3s/k3s.yml
 ```
 
 Afterwards, on the node:
@@ -315,8 +519,22 @@ The role adds it to the certificate automatically.
 ---------------
 
 Workers are agents: no API server, no etcd, and a firewall that reflects that
-(no 6443, no 2379/2380). Add them to `k8s_workers` and re-run the playbook;
-existing nodes are untouched.
+(no 6443, no 2379/2380). Add them to `k8s_workers` and re-run the playbook.
+
+Workers join with a token of their own, `k3s_agent_token`. It does not admit a
+control-plane node, which `k3s_token` does. K3s records the agent token when the
+cluster is built, and cannot change it afterwards: every server would refuse its
+second start. The role therefore sets one in every new cluster, also without
+workers, and refuses another `k3s_agent_token` later.
+
+**A cluster that was built before release 5.0.0 has no agent token**, and its
+workers keep using the token of the control plane. A worker of such a cluster can
+add a control-plane node. Only a rebuilt cluster gets a separate token.
+
+To replace the token of the control plane, run `sudo k3s token rotate` on the
+bootstrap node. When you use `k3s_token`, set it to the new value. Then re-run the
+playbook, which gives it to the other nodes. Keep the old token as long as you keep
+snapshots from before the change: they can only be restored with that one.
 
 To keep application workloads off the control plane:
 
@@ -364,8 +582,8 @@ k3s_metallb_bgp_peers:
 ```
 
 Pools and advertisements are written into K3s' auto-deploying manifests
-directory, so they are reconciled on every K3s start and removing them from the
-inventory removes them from the cluster.
+directory, so they are reconciled on every K3s start and removing one from the
+inventory removes it from the cluster.
 
 `k3s_metallb_frr_enabled` is `false`, and stated explicitly in the chart values
 rather than left to the chart. The chart defaults it to **true**, which deploys
@@ -409,7 +627,8 @@ Other defaults worth knowing:
   [docs/architecture.md](docs/architecture.md) before changing it
 
 Anything the variables do not cover goes in
-`k3s_traefik_extra_values`, merged into the chart values.
+`k3s_traefik_extra_values`, merged into the values this role writes. On the same key
+yours wins, and the keys next to it stay. A list is replaced as a whole.
 
 11. DNS
 -------
@@ -508,13 +727,14 @@ role.
 --------
 
 Helm is installed on the control-plane nodes from the official release server
-and verified against the checksum published next to the tarball. The
+and verified against the checksum published next to the tarball. The versions of Helm
+and of the charts are fixed, so a run does not change them unasked. The
 `get-helm-3` convenience script is not used — it would mean piping a downloaded
 script into a shell.
 
 ```yaml
 k3s_helm_enabled: true
-k3s_helm_version: ""     # empty resolves the latest release; pin it
+k3s_helm_version: "v4.3.3"     # empty installs the newest, on every run
 ```
 
 This role uses Helm for MetalLB, Traefik and cert-manager only. Application
@@ -541,7 +761,7 @@ Two mechanisms, both needed:
 | Port | Protocol | Why | Where |
 | --- | --- | --- | --- |
 | 22 | TCP | SSH | `k3s_firewall_ssh_sources` |
-| 6443 | TCP | Kubernetes API / K3s supervisor | control plane; cluster nodes + `k3s_firewall_api_sources` |
+| 6443 (`k3s_api_port`) | TCP | Kubernetes API / K3s supervisor | control plane; cluster nodes + `k3s_firewall_api_sources` |
 | 2379 | TCP | etcd client | control plane, cluster nodes only |
 | 2380 | TCP | etcd peer | control plane, cluster nodes only |
 | 2381 | TCP | etcd metrics (health checks) | control plane, cluster nodes only |
@@ -568,7 +788,8 @@ k3s_firewall_nodeport_enabled: false
 
 Empty source lists mean "any source". The SSH rule is always written *before*
 the firewall is enabled, so enabling it cannot drop the session the play is
-running over.
+running over. Preflight stops when Ansible connects to another port than
+`k3s_firewall_ssh_port`, or from outside `k3s_firewall_ssh_sources`.
 
 Traffic to a load-balancer address is forwarded to a pod and does not pass the
 host firewall's port rules. The role therefore also sets
@@ -660,7 +881,8 @@ k3s_storage_extra_classes:
 ```
 
 Preflight refuses two default classes, because which one an unqualified PVC
-gets would then be unpredictable.
+gets would then be unpredictable. A class you take out of the list is removed from
+the cluster. Volumes made with it keep working, but can no longer be expanded.
 
 18. Backup
 ----------
@@ -678,7 +900,12 @@ k3s_etcd_backup_dir: /var/lib/rancher/k3s/server/db/snapshots
 The directory is root-only: **an etcd snapshot contains every Secret in the
 cluster.** Snapshots are local to the node that took them — copy them off the
 cluster, or configure K3s' S3 upload through
-`k3s_extra_config`. Restore procedure:
+`k3s_extra_config`.
+
+**Keep both tokens with them.** A snapshot cannot be restored without the tokens of
+the cluster it was taken from. Without `k3s_token` and `k3s_agent_token`, the role
+generated them, and they are only on the control-plane nodes: the part after the last
+colon in `token` and `agent-token` in `/var/lib/rancher/k3s/server`. Restore procedure:
 [§21](#21-disaster-recovery).
 
 Snapshots require embedded etcd. With `k3s_cluster_init: false` the
@@ -690,8 +917,9 @@ you believe you have backups.
 
 Upgrades never happen as a side effect. A normal run leaves the release of a
 running cluster alone, also when `k3s_version` or the channel has moved on, and
-a node added later gets the release the cluster runs. Upgrades need the release, the flag, and
-the dedicated playbook:
+a node added later gets the release the cluster runs. Upgrades need the release, the
+flag, and the dedicated playbook. Go one minor release at a time; a larger step, or
+one back, is refused:
 
 ```bash
 ansible-playbook -i <inventory> examples/k3s/upgrade.yml \
@@ -701,13 +929,14 @@ ansible-playbook -i <inventory> examples/k3s/upgrade.yml \
 
 What that does, per node and one node at a time:
 
-1. Takes an etcd snapshot (control-plane nodes)
-2. Drains the node — skipped on a single-node cluster, where draining only
+1. Checks that every other node is `Ready`
+2. Takes an etcd snapshot (control-plane nodes)
+3. Drains the node — skipped on a single-node cluster, where draining only
    means a longer outage than the restart
-3. Installs the verified binary for the target release
-4. Restarts K3s and waits for the node to be `Ready`
-5. Uncordons it
-6. **Waits for the whole cluster to be `Ready` before the next node is
+4. Installs the verified binary for the target release
+5. Restarts K3s and waits for the node to be `Ready` on that release
+6. Uncordons it
+7. **Waits for the whole cluster to be `Ready` before the next node is
    touched** — this health gate is what makes it a rolling upgrade
 
 `examples/k3s/upgrade.yml` runs the control plane and the workers as two plays with
@@ -716,10 +945,12 @@ that the batch really is one host: upgrading several control-plane nodes at once
 loses the etcd quorum, and that is not something to leave to whether someone
 remembered the flag.
 
-A node already on the target release is skipped, so a re-run after a failure
-resumes rather than repeating.
+A re-run after a failure resumes. A node is skipped only when it runs the target
+release, is `Ready`, and is not cordoned; a node on which an earlier attempt stopped
+halfway is finished first. A node you cordoned yourself is therefore restarted, and
+takes workloads again afterwards.
 
-Chart versions upgrade independently, by pinning them and re-running the normal
+Chart versions upgrade independently, by setting them and re-running the normal
 playbook: `k3s_traefik_chart_version`,
 `k3s_metallb_chart_version`, `k3s_cert_manager_chart_version`.
 
@@ -745,41 +976,60 @@ ansible-playbook ... -e k3s_debug=true --tags report
 | Routes disappear a minute after boot (RHEL) | `nm-cloud-setup`. Re-run with `--tags hardening` |
 | A node joins and then goes `NotReady` | Clock skew, or 6443 unreachable from it |
 | `x509: certificate is valid for …` | The address you are connecting on is not in `tls-san`. Add it to `k3s_api_extra_tls_san` |
+| The run stops at `Restart K3s on the bootstrap node` | K3s refuses a setting. The other nodes still run with the old one, but have the new file: correct the setting and re-run before you reboot them |
 | A pod is rejected with `violates PodSecurity` | Working as intended. Either fix the workload or lower that namespace's level deliberately |
 
 21. Disaster recovery
 ---------------------
 
 **One control-plane node lost, quorum intact (2 of 3 alive).** Remove it from
-the cluster, rebuild the host, re-run the playbook. With a vaulted
-`k3s_token` the rebuilt node rejoins on its own:
+the cluster on a node that is left, rebuild the host, and re-run the playbook:
 
 ```bash
 sudo k3s kubectl delete node k8s-02
 # rebuild the host, then:
-ansible-playbook -i inventories/prod/hosts.yml playbooks/k3s.yml
+ansible-playbook -i <inventory> examples/k3s/k3s.yml
+```
+
+If the lost node is the bootstrap node, the first control-plane host in the
+inventory, first point the role at a node that is left. The playbook refuses to run
+without it, because the empty host would start a cluster of its own:
+
+```yaml
+# group_vars/all.yml
+k3s_init_host: k8s-02
 ```
 
 **Quorum lost (2 of 3 control-plane nodes gone).** etcd cannot elect a leader
-and the API server stops serving writes. Restore from a snapshot on the
-surviving node:
+and the API server stops. Restore a snapshot on the server that is left, here
+`k8s-02`:
 
 ```bash
 sudo systemctl stop k3s
-sudo k3s server \
-  --cluster-reset \
+# K3s refuses a reset while it is told to join another server:
+sudo sed -i '/^server:/d' /etc/rancher/k3s/config.yaml
+sudo k3s server --cluster-reset \
   --cluster-reset-restore-path=/var/lib/rancher/k3s/server/db/snapshots/<snapshot>
-# wait for "Managed etcd cluster membership has been reset", then Ctrl-C
+# it stops by itself after "Managed etcd cluster membership has been reset"
 sudo systemctl start k3s
 ```
 
-That leaves a single-member cluster. Delete the stale Node objects, rebuild the
-other two hosts and re-run the playbook to grow back to three.
+That leaves a cluster of one server. Set `k3s_init_host: k8s-02`, delete the Node
+objects of the lost servers, rebuild their hosts, and re-run the playbook to grow
+back to three. Do not start K3s on a lost server that still has its old data.
 
-**Whole cluster lost.** Rebuild the hosts, restore the snapshot on the
-bootstrap node as above, then re-run the playbook for the rest. This is the
-reason the snapshots have to be copied off the cluster: a snapshot that only
-exists on the node you lost is not a backup.
+**Whole cluster lost.** You need a snapshot, and both tokens of the old cluster.
+
+1. Set `k3s_token` and `k3s_agent_token` to those tokens, and `k3s_version` to the
+   release of the old cluster. Without an agent token (a cluster that was built before
+   release 5.0.0), set `k3s_agent_token` to the value of `k3s_token`.
+2. Run the playbook with only the bootstrap node in the inventory.
+3. Copy the snapshot to that node and restore it with the commands above.
+4. Delete the Node objects of the other nodes, add them to the inventory again, and
+   re-run the playbook.
+
+This is the reason the snapshots have to be copied off the cluster: a snapshot that
+only exists on the node you lost is not a backup.
 
 **What is not in an etcd snapshot:** PersistentVolume *data*. The snapshot has
 the PVC and PV objects, not the bytes on disk. With the local-path provisioner
@@ -789,14 +1039,15 @@ up separately.
 Testing
 -------
 
-Three Molecule scenarios, all driving the same role and the same converge
-playbook — only the inventory differs, which is the claim being tested:
+Four Molecule scenarios, all driving the same role and the same tasks — only the
+inventory differs, which is the claim being tested:
 
 | Scenario | Topology | OS | Firewall |
 | --- | --- | --- | --- |
 | `default` | single node | Ubuntu 24.04 | `ufw` |
-| `rockylinux` | single node | Rocky Linux 9 | `firewalld`, SELinux enforcing |
-| `cluster-ha` | 3 control plane + 1 worker | Rocky Linux 9 | `firewalld` |
+| `rockylinux` | single node, API on port 7443 | Rocky Linux 9 | `firewalld`, SELinux enforcing |
+| `cluster-ha` | 3 control plane + 1 worker | Rocky Linux 9 and Ubuntu 24.04 | both |
+| `upgrade` | 1 control plane + 1 worker | Ubuntu 24.04 and Rocky Linux 9 | both |
 
 The two single-node scenarios are separate rather than one scenario with two
 platforms: both hosts would land in `k8s_control_plane` and be read as a single
@@ -809,12 +1060,16 @@ CoreDNS / metrics-server / Traefik / MetalLB available, the MetalLB speaker on
 every node, the ingress answering on the expected address, the application
 served by hostname, an unknown hostname getting a 404, the NetworkPolicies in
 place, Secret encryption active, an audit log being written, swap off, the
-firewall still running, credentials at `0600`, and the required kernel modules
-and sysctls in effect.
+firewall still running, credentials at `0600`, workers without the token of the
+control plane, and the required kernel modules and sysctls in effect.
 
-It also checks that the hardening *refuses* something, rather than only that it
-is configured: creating a privileged pod in an application namespace has to be
-rejected by Pod Security Admission.
+They also check what the role *refuses*: a privileged pod in an application
+namespace, another `k3s_token` or `k3s_agent_token` than the cluster has, and the
+wrong SSH port.
+
+`upgrade` starts one minor release back. It checks that a larger step is refused and
+that nothing is touched while another node is down, leaves both nodes halfway an
+upgrade, and then lets the role finish it.
 
 ```bash
 pip install molecule "molecule-plugins[vagrant]" python-vagrant
@@ -824,6 +1079,7 @@ cd roles/k3s
 molecule test                    # the default scenario: Ubuntu, single node
 molecule test -s rockylinux
 molecule test -s cluster-ha      # needs ~11 GB free memory on the host
+molecule test -s upgrade
 ```
 
 The scenarios run in VirtualBox through Vagrant, which both have to be
