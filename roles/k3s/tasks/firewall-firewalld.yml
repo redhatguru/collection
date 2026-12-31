@@ -12,20 +12,16 @@
     state: present
   become: true
 
-- name: "RHEL | Ensure firewalld is enabled and running"
-  ansible.builtin.systemd_service:
-    name: firewalld
-    state: started
-    enabled: true
-  become: true
-  when: k3s_firewall_manage_state | bool
-
+# The SSH rules come before firewalld is started, so that starting it cannot drop
+# the session this play is running over. With offline they are only written to the
+# permanent configuration while firewalld is not running.
 - name: "RHEL | Allow SSH from the management networks only"
   ansible.posix.firewalld:
     rich_rule: "rule family=ipv4 source address={{ item }} port port={{ k3s_firewall_ssh_port }} protocol=tcp accept"
     zone: "{{ k3s_firewall_zone | default(omit, true) }}"
     permanent: true
     immediate: true
+    offline: true
     state: enabled
   become: true
   loop: "{{ k3s_firewall_ssh_sources }}"
@@ -36,6 +32,7 @@
     zone: "{{ k3s_firewall_zone | default(omit, true) }}"
     permanent: true
     immediate: true
+    offline: true
     state: "{{ 'enabled' if k3s_firewall_ssh_sources | length == 0 else 'disabled' }}"
   become: true
 
@@ -47,9 +44,18 @@
     zone: "{{ k3s_firewall_zone | default(omit, true) }}"
     permanent: true
     immediate: true
+    offline: true
     state: disabled
   become: true
   when: k3s_firewall_ssh_sources | length > 0
+
+- name: "RHEL | Ensure firewalld is enabled and running"
+  ansible.builtin.systemd_service:
+    name: firewalld
+    state: started
+    enabled: true
+  become: true
+  when: k3s_firewall_manage_state | bool
 
 # Pod-to-pod, pod-to-service and pod-to-node traffic all originates inside
 # these CIDRs. Trusting them is what lets a pod reach the API server and

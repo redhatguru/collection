@@ -1,7 +1,8 @@
 # Managed by redhatguru.general.k3s — local edits are overwritten.
 #
 # Applied through K3s' auto-deploying manifests directory, so the pools are
-# reconciled on every K3s start and removing this file removes the pools.
+# reconciled on every K3s start, and a pool that is gone from this file is
+# removed from the cluster.
 {% for pool in k3s_metallb_address_pools %}
 ---
 apiVersion: metallb.io/v1beta1

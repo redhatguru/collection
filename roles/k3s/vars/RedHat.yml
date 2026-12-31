@@ -1,9 +1,6 @@
 ---
 # RedHat-family specifics, loaded by tasks/main.yml from the os_family fact.
 
-k3s_os_family: "RedHat"
-k3s_package_manager: "dnf"
-k3s_service_manager: "systemd"
 k3s_firewall_backend_default: "firewalld"
 k3s_firewall_package: "firewalld"
 

@@ -1,0 +1,30 @@
+---
+# Included with k3s_test_refusal: the setting, and the text the refusal has to hold.
+- name: "ALL | Try settings that have to be refused"
+  block:
+    - name: "ALL | Run the role with them"
+      ansible.builtin.include_role:
+        name: k3s
+      vars:
+        k3s_token: "{{ k3s_test_refusal.token | default('molecule-test-token-not-a-real-secret-0123456789') }}"
+        k3s_agent_token: "{{ k3s_test_refusal.agent_token | default('') }}"
+        k3s_firewall_ssh_port: "{{ k3s_test_refusal.ssh_port | default(22) }}"
+
+    - name: "ALL | Record that the settings were accepted"
+      ansible.builtin.set_fact:
+        k3s_test_refused: accepted
+  rescue:
+    - name: "ALL | Record why the settings were refused"
+      ansible.builtin.set_fact:
+        k3s_test_refused: "{{ ansible_failed_result.msg | default('') }}"
+
+# A task with run_once that fails marks every host as failed, and the rescue
+# clears that for one of them only. The next plays would leave the others out.
+- name: "ALL | Ensure the refusal does not count as a failure of the hosts"
+  ansible.builtin.meta: clear_host_errors
+
+- name: "ALL | Assert the settings were refused for the right reason"
+  ansible.builtin.assert:
+    that: k3s_test_refusal.message in k3s_test_refused
+    fail_msg: "Expected '{{ k3s_test_refusal.message }}', got: {{ k3s_test_refused }}"
+  run_once: true

@@ -1,0 +1,21 @@
+---
+# Included with k3s_manifest_name, k3s_manifest_template and k3s_manifest_objects.
+#
+# K3s keeps the objects of a manifest when the file is deleted, but removes them
+# when they are gone from the file. A file that exists is therefore kept, also
+# when nothing is left to put in it.
+- name: "ALL | Check whether the manifest already exists"
+  ansible.builtin.stat:
+    path: "{{ k3s_manifests_dir }}/{{ k3s_manifest_name }}.yaml"
+  become: true
+  register: k3s_manifest_file
+
+- name: "ALL | Ensure the manifest holds exactly what is configured"
+  ansible.builtin.template:
+    src: "{{ k3s_manifest_template }}"
+    dest: "{{ k3s_manifests_dir }}/{{ k3s_manifest_name }}.yaml"
+    owner: root
+    group: root
+    mode: "0600"
+  become: true
+  when: k3s_manifest_objects | length > 0 or k3s_manifest_file.stat.exists

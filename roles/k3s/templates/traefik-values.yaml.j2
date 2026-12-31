@@ -166,7 +166,3 @@ securityContext:
 
 resources:
 {{ k3s_traefik_resources | to_nice_yaml(indent=2) | trim | indent(2, true) }}
-{% if k3s_traefik_extra_values | length > 0 %}
-
-{{ k3s_traefik_extra_values | to_nice_yaml(indent=2) | trim }}
-{% endif %}

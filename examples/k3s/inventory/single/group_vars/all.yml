@@ -81,7 +81,7 @@ k3s_validate_ingress_hosts:
     path: /
 
 # --------------------------------------------------------------------------
-# Applications (used by playbooks/applications.yml, not by the cluster role)
+# Applications (used by examples/k3s/applications.yml, not by the cluster role)
 # --------------------------------------------------------------------------
 
 k3s_app_ingress_class: "traefik"

@@ -52,6 +52,7 @@ k3s_node_external_ip: ""
 # balancer in front of all control-plane nodes for a fully HA endpoint.
 k3s_api_registration_address: >-
   {{ hostvars[k3s_init_host]['k3s_node_ip'] | default('') }}
+# Port the API server listens on, on every control-plane node.
 k3s_api_port: 6443
 
 # Extra names/addresses to add to the API server certificate. The role always
@@ -75,7 +76,11 @@ k3s_channel_url: "https://update.k3s.io/v1-release/channels"
 # the release sha256sum file; the install script only wires up the systemd
 # unit (INSTALL_K3S_SKIP_DOWNLOAD=true), so nothing is ever piped into a shell.
 k3s_release_url: "https://github.com/k3s-io/k3s/releases/download"
-k3s_install_script_url: "https://get.k3s.io"
+# Empty takes the install script from the source of the release. With another
+# location, the checksum is read from <url>.sha256sum unless it is given here, as
+# "sha256:<hash>".
+k3s_install_script_url: ""
+k3s_install_script_checksum: ""
 k3s_bin_dir: "/usr/local/bin"
 
 # --------------------------------------------------------------------------
@@ -87,13 +92,20 @@ k3s_bin_dir: "/usr/local/bin"
 # plane later without re-bootstrapping the cluster.
 k3s_cluster_init: true
 
-# Shared cluster secret. Leave empty and the role prefers, in order: the token
-# of an already-bootstrapped cluster, then this value, then a freshly
-# generated one. Supply it from Ansible Vault for a reproducible build — never
-# in plain text. It is written to a root-only file and referenced as
-# token-file, so it never lands in config.yaml.
+# Shared secret of the control plane. Left empty, the role keeps the token of an
+# existing cluster and generates one for a new cluster. A value that differs from
+# the token the cluster was built with is refused. Supply it from Ansible Vault for
+# a reproducible build — never in plain text. It is written to a root-only file and
+# referenced as token-file, so it never lands in config.yaml.
 k3s_token: ""
 k3s_token_file: "/etc/rancher/k3s/token"
+
+# Secret the workers join with. It only admits workers, while k3s_token also admits
+# control-plane nodes. Left empty, the role generates one for a new cluster. It
+# cannot be changed later: an existing cluster keeps the one it was built with, and
+# another value is refused.
+k3s_agent_token: ""
+k3s_agent_token_file: "/etc/rancher/k3s/agent-token"
 
 k3s_data_dir: "/var/lib/rancher/k3s"
 k3s_config_dir: "/etc/rancher/k3s"
@@ -338,9 +350,9 @@ k3s_network_policy_allow_api_server: true
 
 # Helm is installed on the control-plane nodes (verified tarball from the
 # official release server, no install script). Empty version resolves to the
-# latest release at run time; pin it for production.
+# latest release at run time.
 k3s_helm_enabled: true
-k3s_helm_version: ""
+k3s_helm_version: "v4.3.3"
 k3s_helm_release_url: "https://get.helm.sh"
 k3s_helm_latest_version_url: "https://get.helm.sh/helm-latest-version"
 k3s_helm_bin_dir: "/usr/local/bin"
@@ -354,8 +366,8 @@ k3s_metallb_namespace: "metallb-system"
 k3s_metallb_chart_repo_name: "metallb"
 k3s_metallb_chart_repo_url: "https://metallb.github.io/metallb"
 k3s_metallb_chart_ref: "metallb/metallb"
-# Empty installs the newest chart in the repo; pin for reproducibility.
-k3s_metallb_chart_version: ""
+# Empty installs the newest chart, on every run.
+k3s_metallb_chart_version: "0.16.2"
 
 # "layer2" or "bgp". layer2 needs nothing from the network: one node answers
 # ARP for the service address and the others take over if it fails. That is
@@ -380,6 +392,7 @@ k3s_metallb_bgp_peers: []
 # BFD or multi-protocol BGP.
 k3s_metallb_frr_enabled: false
 
+# Merged into the values this role writes; on the same key, these win.
 k3s_metallb_extra_values: {}
 
 # --------------------------------------------------------------------------
@@ -429,7 +442,6 @@ k3s_traefik_tls_min_version: "VersionTLS12"
 k3s_traefik_default_tls_secret: ""
 
 k3s_traefik_dashboard_enabled: false
-k3s_traefik_metrics_enabled: false
 k3s_traefik_log_level: "INFO"
 k3s_traefik_access_log_enabled: false
 
@@ -441,6 +453,7 @@ k3s_traefik_resources:
     cpu: "1000m"
     memory: "512Mi"
 
+# Merged into the values this role writes; on the same key, these win.
 k3s_traefik_extra_values: {}
 
 # --------------------------------------------------------------------------
@@ -452,7 +465,8 @@ k3s_cert_manager_namespace: "cert-manager"
 k3s_cert_manager_chart_repo_name: "jetstack"
 k3s_cert_manager_chart_repo_url: "https://charts.jetstack.io"
 k3s_cert_manager_chart_ref: "jetstack/cert-manager"
-k3s_cert_manager_chart_version: ""
+k3s_cert_manager_chart_version: "v1.22.0"
+# Merged into the values this role writes; on the same key, these win.
 k3s_cert_manager_extra_values: {}
 
 # ClusterIssuers to create. Each entry has a name and a type:
@@ -506,8 +520,8 @@ k3s_etcd_backup_dir: "/var/lib/rancher/k3s/server/db/snapshots"
 # Upgrades
 # --------------------------------------------------------------------------
 
-# Upgrades never run as part of a normal play: they need both the "upgrade"
-# tag and this flag. One node at a time, control plane first, with a health
+# Upgrades never run as part of a normal play: they need examples/k3s/upgrade.yml,
+# this flag and k3s_version. One node at a time, control plane first, with a health
 # gate in between — see docs/architecture.md.
 k3s_upgrade_enabled: false
 k3s_upgrade_drain_enabled: true

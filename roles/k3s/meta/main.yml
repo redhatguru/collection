@@ -11,7 +11,7 @@ galaxy_info:
     cluster hardening, MetalLB, Traefik, cert-manager, etcd snapshots and a
     controlled rolling upgrade path.
   license: GPL-2.0-or-later
-  min_ansible_version: "2.15"
+  min_ansible_version: "2.19"
   platforms:
     - name: Ubuntu
       versions:

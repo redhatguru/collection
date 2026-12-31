@@ -1,4 +1,5 @@
 ---
+# No module turns off active swap.
 - name: "ALL | Ensure swap is turned off for the running system"
   ansible.builtin.command:
     argv: [swapoff, --all]

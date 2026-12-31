@@ -175,6 +175,20 @@
     quiet: true
   when: not k3s_disable_swap | bool
 
+- name: "ALL | Ensure the firewall opens the port this SSH connection uses"
+  ansible.builtin.assert:
+    that:
+      - k3s_preflight_ssh_port | int == k3s_firewall_ssh_port | int
+    fail_msg: >-
+      Ansible reaches {{ inventory_hostname }} on port
+      {{ k3s_preflight_ssh_port }}, but k3s_firewall_ssh_port is
+      {{ k3s_firewall_ssh_port }}. The firewall would refuse the next
+      connection. Set k3s_firewall_ssh_port to the port sshd listens on.
+    quiet: true
+  when:
+    - k3s_firewall_enabled | bool
+    - k3s_preflight_ssh_port | length > 0
+
 - name: "ALL | Check that every other cluster node is reachable from this one"
   ansible.builtin.wait_for:
     host: "{{ hostvars[item]['k3s_node_ip'] }}"
@@ -215,6 +229,18 @@
   run_once: true
   no_log: true
   when: k3s_token | length > 0
+
+- name: "ALL | Ensure the agent token is long enough to be a secret"
+  ansible.builtin.assert:
+    that:
+      - k3s_agent_token | length >= 32
+    fail_msg: >-
+      k3s_agent_token is set but only {{ k3s_agent_token | length }} characters
+      long. Use at least 32 characters, and another value than k3s_token.
+    quiet: true
+  run_once: true
+  no_log: true
+  when: k3s_agent_token | length > 0
 
 - name: "ALL | Ensure only one load balancer implementation serves LoadBalancer services"
   ansible.builtin.assert:
@@ -343,18 +369,13 @@
 - name: "ALL | Ensure the firewall backend is one this role implements"
   ansible.builtin.assert:
     that:
-      - k3s_firewall_backend_requested in ['firewalld', 'ufw']
+      - k3s_firewall_backend_name in ['firewalld', 'ufw']
     fail_msg: >-
       k3s_firewall_backend is '{{ k3s_firewall_backend }}'. This
       role drives firewalld (RHEL family) or ufw (Debian family); leave it
       empty to use the native backend for this OS. Both write nftables rules
       underneath on the supported releases.
     quiet: true
-  vars:
-    k3s_firewall_backend_requested: >-
-      {{ k3s_firewall_backend
-         if k3s_firewall_backend | length > 0
-         else k3s_firewall_backend_default }}
   when: k3s_firewall_enabled | bool
 
 # No module tests an address against a network without an extra Python library

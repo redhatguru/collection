@@ -1,0 +1,23 @@
+---
+# Included with k3s_test_refusal: a version, and the text the refusal has to hold.
+- name: "ALL | Try an upgrade that has to be refused"
+  block:
+    - name: "ALL | Run the upgrade"
+      ansible.builtin.include_role:
+        name: k3s
+        tasks_from: upgrade.yml
+      vars:
+        k3s_version: "{{ k3s_test_refusal.version }}"
+
+    - name: "ALL | Record that the upgrade was accepted"
+      ansible.builtin.set_fact:
+        k3s_test_refused: accepted
+  rescue:
+    - name: "ALL | Record why the upgrade was refused"
+      ansible.builtin.set_fact:
+        k3s_test_refused: "{{ ansible_failed_result.msg | default('') }} {{ ansible_failed_result.stdout | default('') }}"
+
+- name: "ALL | Assert the upgrade was refused for the right reason"
+  ansible.builtin.assert:
+    that: k3s_test_refusal.message in k3s_test_refused
+    fail_msg: "Expected '{{ k3s_test_refusal.message }}', got: {{ k3s_test_refused }}"

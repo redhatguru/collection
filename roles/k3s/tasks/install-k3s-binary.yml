@@ -4,6 +4,7 @@
 # requested release is already in place, which is what makes both a re-run and
 # an upgrade idempotent.
 
+# No module reports the version of the K3s binary.
 - name: "ALL | Check which K3s version is installed on this node"
   ansible.builtin.command:
     argv: ["{{ k3s_binary }}", --version]

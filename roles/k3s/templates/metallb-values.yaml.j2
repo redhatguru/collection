@@ -49,7 +49,3 @@ speaker:
 # container images, for BGP machinery that layer-2 mode never uses.
 frrk8s:
   enabled: {{ k3s_metallb_frr_enabled | bool | lower }}
-{% if k3s_metallb_extra_values | length > 0 %}
-
-{{ k3s_metallb_extra_values | to_nice_yaml(indent=2) | trim }}
-{% endif %}

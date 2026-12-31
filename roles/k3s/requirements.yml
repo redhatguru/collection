@@ -4,5 +4,8 @@ collections:
   # community.general — ufw, random_string lookup
   # kubernetes.core  — helm (Helm releases for MetalLB/Traefik/cert-manager)
   - name: ansible.posix
+    version: ">=1.5.0"
   - name: community.general
+    version: ">=8.0.0"
   - name: kubernetes.core
+    version: ">=3.0.0"

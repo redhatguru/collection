@@ -1,22 +1,49 @@
 ---
-# Restarted one node at a time: the K3s unit is Type=notify, so systemd only
-# reports the restart complete once the API server signals readiness. On an HA
-# control plane that keeps the etcd quorum intact through a configuration
-# change instead of taking every member down at once.
-- name: "ALL | Restart the K3s service"
+# The K3s unit of a server is Type=notify, so systemd only reports the restart
+# complete once the API server signals readiness. The bootstrap node goes first
+# and stops the run when it fails, because throttle does not: a setting that K3s
+# refuses then costs one server instead of the etcd quorum. The workers go last,
+# because they need a server to connect to.
+- name: "ALL | Restart K3s on the bootstrap node"
+  ansible.builtin.systemd_service:
+    name: "{{ k3s_service_name }}"
+    state: restarted
+  become: true
+  any_errors_fatal: true
+  when:
+    - k3s_service_pre_existing | default(false) | bool
+    - k3s_is_init_host | bool
+  listen: "restart k3s"
+
+- name: "ALL | Restart K3s on the other control-plane nodes, one at a time"
   ansible.builtin.systemd_service:
     name: "{{ k3s_service_name }}"
     state: restarted
   become: true
   throttle: 1
-  when: k3s_service_pre_existing | default(false) | bool
+  any_errors_fatal: true
+  when:
+    - k3s_service_pre_existing | default(false) | bool
+    - k3s_node_role == 'control-plane'
+    - not k3s_is_init_host | bool
+  listen: "restart k3s"
+
+- name: "ALL | Restart K3s on the workers, one at a time"
+  ansible.builtin.systemd_service:
+    name: "{{ k3s_service_name }}"
+    state: restarted
+  become: true
+  throttle: 1
+  when:
+    - k3s_service_pre_existing | default(false) | bool
+    - k3s_node_role == 'worker'
   listen: "restart k3s"
 
 - name: "ALL | Reload firewalld so the permanent rules take effect"
-  ansible.builtin.command:
-    argv: [firewall-cmd, --reload]
+  ansible.builtin.systemd_service:
+    name: firewalld
+    state: reloaded
   become: true
-  changed_when: true
   listen: "reload firewalld"
 
 - name: "ALL | Reload the systemd-managed hostname consumers"

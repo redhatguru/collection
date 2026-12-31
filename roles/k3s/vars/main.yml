@@ -30,6 +30,12 @@ k3s_binary_asset: >-
   {{ 'k3s' if k3s_release_architecture == 'amd64' else 'k3s-' ~ k3s_release_architecture }}
 k3s_checksum_asset: "sha256sum-{{ k3s_release_architecture }}.txt"
 
+# The install script of the release itself. The one on get.k3s.io changes over
+# time and has no checksum.
+k3s_install_script_source: >-
+  {{ k3s_install_script_url if k3s_install_script_url | length > 0
+     else 'https://raw.githubusercontent.com/k3s-io/k3s/' ~ k3s_release | urlencode ~ '/install.sh' }}
+
 # --------------------------------------------------------------------------
 # Topology derived from the inventory
 # --------------------------------------------------------------------------
@@ -92,7 +98,6 @@ k3s_audit_log_dir: "{{ k3s_server_dir }}/logs"
 k3s_audit_log_file: "{{ k3s_server_dir }}/logs/audit.log"
 k3s_admission_config_file: "{{ k3s_server_dir }}/admission-control-config.yaml"
 k3s_binary: "{{ k3s_bin_dir }}/k3s"
-k3s_kubectl: "{{ k3s_bin_dir }}/k3s kubectl"
 k3s_helm_binary: "{{ k3s_helm_bin_dir }}/helm"
 
 k3s_service_name: "{{ 'k3s' if k3s_node_role == 'control-plane' else 'k3s-agent' }}"
@@ -116,7 +121,7 @@ k3s_disabled_components: >-
 # --------------------------------------------------------------------------
 #
 # TCP, cluster-internal (restricted to the cluster node addresses):
-#   6443       Kubernetes API / K3s supervisor          control plane only
+#   6443       Kubernetes API / K3s supervisor          control plane only, k3s_api_port
 #   2379/2380  etcd client / peer                       control plane, etcd only
 #   2381       etcd metrics (used by the health checks) control plane, etcd only
 #   10250      kubelet API — metrics and exec/logs      every node
@@ -136,7 +141,7 @@ k3s_disabled_components: >-
 
 k3s_firewall_cluster_tcp_ports: >-
   {{ ['10250', '10256']
-     + (['6443'] if k3s_node_role == 'control-plane' else [])
+     + ([k3s_api_port | string] if k3s_node_role == 'control-plane' else [])
      + (['2379', '2380', '2381']
         if (k3s_node_role == 'control-plane' and k3s_cluster_init | bool) else [])
      + (['7946'] if k3s_metallb_enabled | bool else []) }}
@@ -181,6 +186,12 @@ k3s_traefik_source_ranges: >-
 # Address this node sees the Ansible connection come from. Empty on a local
 # connection.
 k3s_preflight_ssh_client: "{{ (ansible_facts['env'] | default({})).get('SSH_CLIENT', '').split() | first | default('') }}"
+
+# Port of this node that same connection arrives on. Empty on a local connection.
+k3s_preflight_ssh_port: "{{ (ansible_facts['env'] | default({})).get('SSH_CLIENT', '').split() | last | default('') }}"
+
+k3s_firewall_backend_name: >-
+  {{ k3s_firewall_backend if k3s_firewall_backend | length > 0 else k3s_firewall_backend_default }}
 
 # CNI interfaces whose traffic bypasses the host firewall entirely.
 k3s_firewall_trusted_interfaces: >-
@@ -322,6 +333,7 @@ k3s_hardening_restricted_dirs:
 k3s_hardening_restricted_files:
   - "{{ k3s_config_file }}"
   - "{{ k3s_token_file }}"
+  - "{{ k3s_agent_token_file }}"
   - "{{ k3s_kubeconfig }}"
   - "{{ k3s_server_dir }}/token"
   - /etc/rancher/node/password
@@ -349,3 +361,9 @@ k3s_validate_deployments: >-
 k3s_validate_daemonsets: >-
   {{ [{'namespace': k3s_metallb_namespace, 'name': 'metallb-speaker'}]
      if k3s_metallb_enabled | bool else [] }}
+
+# Namespaces whose pods have to be able to start, matched against
+# "<namespace>/<pod>=<phase>".
+k3s_validate_namespace_pattern: >-
+  ^({{ (k3s_validate_deployments + k3s_validate_daemonsets)
+       | map(attribute='namespace') | unique | map('regex_escape') | join('|') }})/

@@ -1,9 +1,7 @@
 ---
-- name: "ALL | Ensure the cluster-level NetworkPolicies are declared"
-  ansible.builtin.template:
-    src: network-policies.yaml.j2
-    dest: "{{ k3s_manifests_dir }}/network-policies.yaml"
-    owner: root
-    group: root
-    mode: "0600"
-  become: true
+- name: "ALL | Ensure the cluster-level NetworkPolicies are exactly the ones that are configured"
+  ansible.builtin.include_tasks: manifest.yml
+  vars:
+    k3s_manifest_name: network-policies
+    k3s_manifest_template: network-policies.yaml.j2
+    k3s_manifest_objects: "{{ k3s_network_policy_namespaces }}"

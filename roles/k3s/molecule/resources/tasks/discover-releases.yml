@@ -1,0 +1,25 @@
+---
+# Resolved from the channel server, because a release written down here would fall
+# more than one minor release behind.
+- name: "ALL | Ask which K3s release is the stable one"
+  ansible.builtin.uri:
+    url: https://update.k3s.io/v1-release/channels/stable
+    follow_redirects: none
+    status_code: [301, 302]
+  register: k3s_test_stable
+  changed_when: false
+  run_once: true
+
+- name: "ALL | Ask for the newest release of the minor release before it"
+  ansible.builtin.uri:
+    url: "https://update.k3s.io/v1-release/channels/v1.{{ (k3s_test_stable.location | basename).split('.')[1] | int - 1 }}"
+    follow_redirects: none
+    status_code: [301, 302]
+  register: k3s_test_previous
+  changed_when: false
+  run_once: true
+
+- name: "ALL | Record the releases this test uses"
+  ansible.builtin.set_fact:
+    k3s_test_target_version: "{{ k3s_test_stable.location | basename }}"
+    k3s_test_initial_version: "{{ k3s_test_previous.location | basename }}"

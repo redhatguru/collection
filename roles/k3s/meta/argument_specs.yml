@@ -1,0 +1,751 @@
+---
+argument_specs:
+  main:
+    short_description: Install, configure and harden a K3s cluster
+    options: &options
+      k3s_control_plane_group:
+        type: str
+        default: k8s_control_plane
+        description: Inventory group with the control-plane nodes.
+      k3s_worker_group:
+        type: str
+        default: k8s_workers
+        description: Inventory group with the workers.
+      k3s_init_host:
+        type: str
+        description: 'Node that starts the cluster and runs the cluster-wide tasks. Default: first control-plane host.'
+      k3s_allow_control_plane_as_worker:
+        type: bool
+        default: false
+        description: Accept a host in both groups.
+      k3s_taint_control_plane:
+        type: bool
+        default: false
+        description: Keep workloads off the control plane with the taint CriticalAddonsOnly=true:NoExecute.
+      k3s_node_name:
+        type: str
+        description: 'Name this node registers under. Default: the host''s hostname.'
+      k3s_node_ip:
+        type: str
+        description: 'Address the cluster reaches this node on. Default: address of the default route.'
+      k3s_node_external_ip:
+        type: str
+        default: ""
+        description: Public address, when it differs from k3s_node_ip.
+      k3s_api_registration_address:
+        type: str
+        description: 'Address nodes join through. Point it at a VIP for an endpoint that survives the loss of a node.
+          Default: address of k3s_init_host.'
+      k3s_api_port:
+        type: int
+        default: 6443
+        description: Port of the Kubernetes API on the control-plane nodes.
+      k3s_api_extra_tls_san:
+        type: list
+        default: []
+        elements: str
+        description: Extra names and addresses on the certificate of the API server.
+      k3s_version:
+        type: str
+        default: ""
+        description: Exact release, such as v1.37.4+k3s1. Empty uses k3s_channel for a new cluster. A normal run never
+          changes a running cluster.
+      k3s_channel:
+        type: str
+        default: stable
+        description: Release channel used when k3s_version is empty.
+      k3s_channel_url:
+        type: str
+        default: https://update.k3s.io/v1-release/channels
+        description: Location of the channel server.
+      k3s_release_url:
+        type: str
+        default: https://github.com/k3s-io/k3s/releases/download
+        description: Location of the K3s binaries and their checksums.
+      k3s_install_script_url:
+        type: str
+        default: ""
+        description: Location of the install script. Empty takes the one from the source of the release.
+      k3s_install_script_checksum:
+        type: str
+        default: ""
+        description: Checksum of the install script, as sha256:<hash>. Empty reads it from <url>.sha256sum.
+      k3s_bin_dir:
+        type: str
+        default: /usr/local/bin
+        description: Directory of the K3s binary.
+      k3s_cluster_init:
+        type: bool
+        default: true
+        description: Use embedded etcd instead of sqlite.
+      k3s_token:
+        type: str
+        default: ""
+        no_log: true
+        description: Secret of the control plane, from Ansible Vault. Empty keeps the token of an existing cluster, or
+          generates one. A value that differs from the token of the cluster is refused.
+      k3s_token_file:
+        type: str
+        default: /etc/rancher/k3s/token
+        description: File K3s reads its token from.
+      k3s_agent_token:
+        type: str
+        default: ""
+        no_log: true
+        description: >-
+          Secret the workers join with, from Ansible Vault. Empty keeps the one of an existing cluster, or generates
+          one. It cannot be changed later.
+      k3s_agent_token_file:
+        type: str
+        default: /etc/rancher/k3s/agent-token
+        description: File the control-plane nodes read the agent token from.
+      k3s_data_dir:
+        type: str
+        default: /var/lib/rancher/k3s
+        description: Directory with the data of K3s.
+      k3s_config_dir:
+        type: str
+        default: /etc/rancher/k3s
+        description: Directory with the configuration of K3s.
+      k3s_write_kubeconfig_mode:
+        type: str
+        default: "0600"
+        description: Mode of the kubeconfig that K3s writes on the control-plane nodes.
+      k3s_cluster_cidr:
+        type: str
+        default: 10.42.0.0/16
+        description: Network of the pods.
+      k3s_service_cidr:
+        type: str
+        default: 10.43.0.0/16
+        description: Network of the services.
+      k3s_cluster_dns:
+        type: str
+        default: 10.43.0.10
+        description: Address of the cluster DNS, within k3s_service_cidr.
+      k3s_cluster_domain:
+        type: str
+        default: cluster.local
+        description: DNS domain of the cluster.
+      k3s_flannel_backend:
+        type: str
+        default: vxlan
+        choices:
+          - vxlan
+          - host-gw
+          - wireguard-native
+          - none
+        description: 'Backend for the traffic between pods on different nodes: vxlan, host-gw, wireguard-native or none.'
+      k3s_flannel_iface:
+        type: str
+        default: ""
+        description: Interface for that traffic. Empty uses the one that holds k3s_node_ip.
+      k3s_network_policy_controller_enabled:
+        type: bool
+        default: true
+        description: Enforce NetworkPolicies with the controller of K3s.
+      k3s_servicelb_enabled:
+        type: bool
+        default: false
+        description: Use the load balancer of K3s instead of MetalLB.
+      k3s_metrics_server_enabled:
+        type: bool
+        default: true
+        description: Install metrics-server.
+      k3s_disable_extra:
+        type: list
+        default: []
+        elements: str
+        description: More components of K3s to switch off, such as coredns.
+      k3s_extra_config:
+        type: dict
+        default: {}
+        description: Settings added as they are to config.yaml, for options this role does not have.
+      k3s_extra_server_args:
+        type: list
+        default: []
+        elements: str
+        description: Lines added as they are to config.yaml on the control-plane nodes.
+      k3s_extra_agent_args:
+        type: list
+        default: []
+        elements: str
+        description: Lines added as they are to config.yaml on the workers.
+      k3s_extra_kubelet_args:
+        type: list
+        default: []
+        elements: str
+        description: Extra arguments for the kubelet.
+      k3s_extra_apiserver_args:
+        type: list
+        default: []
+        elements: str
+        description: Extra arguments for the API server.
+      k3s_kubeconfig_user:
+        type: str
+        description: 'User that gets ~/.kube/config on the control-plane nodes. Empty installs none. Default: the user
+          Ansible connects as.'
+      k3s_kubeconfig_mode:
+        type: str
+        default: "0600"
+        description: Mode of that file.
+      k3s_kubeconfig_fetch:
+        type: bool
+        default: false
+        description: Copy the kubeconfig to the Ansible controller. It gives full access to the cluster.
+      k3s_kubeconfig_fetch_path:
+        type: str
+        default: ""
+        description: File on the controller to copy it to.
+      k3s_os_prepare_enabled:
+        type: bool
+        default: true
+        description: 'Prepare the operating system: packages, kernel modules, sysctl and time.'
+      k3s_manage_hostname:
+        type: bool
+        default: true
+        description: Set the hostname to k3s_node_name.
+      k3s_manage_etc_hosts:
+        type: bool
+        default: true
+        description: Keep every cluster node in /etc/hosts.
+      k3s_manage_time_sync:
+        type: bool
+        default: true
+        description: Install and start chrony.
+      k3s_require_time_sync:
+        type: bool
+        default: true
+        description: Stop when the clock is not synchronised.
+      k3s_kernel_modules:
+        type: list
+        default:
+          - overlay
+          - br_netfilter
+        elements: str
+        description: Kernel modules to load, now and at boot.
+      k3s_sysctl_settings:
+        type: dict
+        default:
+          net.ipv4.ip_forward: "1"
+          net.bridge.bridge-nf-call-iptables: "1"
+          net.bridge.bridge-nf-call-ip6tables: "1"
+          fs.inotify.max_user_instances: "1024"
+          fs.inotify.max_user_watches: "524288"
+        description: Kernel parameters the container network needs.
+      k3s_os_limits:
+        type: list
+        default: []
+        elements: dict
+        description: Entries for /etc/security/limits.d, each with domain, limit_type, limit_item and value.
+      k3s_firewall_enabled:
+        type: bool
+        default: true
+        description: Manage the host firewall.
+      k3s_firewall_backend:
+        type: str
+        default: ""
+        choices:
+          - ""
+          - firewalld
+          - ufw
+        description: firewalld or ufw. Empty uses the one of the OS family.
+      k3s_firewall_manage_state:
+        type: bool
+        default: true
+        description: Install and start the firewall as well.
+      k3s_firewall_zone:
+        type: str
+        default: ""
+        description: firewalld zone for the rules. Empty uses the default zone.
+      k3s_firewall_ssh_port:
+        type: int
+        default: 22
+        description: Port sshd listens on. The run stops when Ansible connects to another one.
+      k3s_firewall_ssh_sources:
+        type: list
+        default: []
+        elements: str
+        description: Networks that may use SSH. Empty means any.
+      k3s_firewall_api_sources:
+        type: list
+        default: []
+        elements: str
+        description: Networks that may use the Kubernetes API. Empty means any.
+      k3s_firewall_ingress_sources:
+        type: list
+        default: []
+        elements: str
+        description: Networks that may use the ingress. Empty means any.
+      k3s_firewall_ingress_ports:
+        type: list
+        default:
+          - 80
+          - 443
+        elements: raw
+        description: Ports of the ingress.
+      k3s_firewall_cluster_sources_extra:
+        type: list
+        default: []
+        elements: str
+        description: Extra networks to trust like the pod and service networks.
+      k3s_firewall_extra_tcp_ports:
+        type: list
+        default: []
+        elements: raw
+        description: Extra TCP ports to open.
+      k3s_firewall_extra_udp_ports:
+        type: list
+        default: []
+        elements: raw
+        description: Extra UDP ports to open.
+      k3s_firewall_nodeport_enabled:
+        type: bool
+        default: false
+        description: Open the NodePort range.
+      k3s_firewall_nodeport_range:
+        type: str
+        default: 30000-32767
+        description: The NodePort range.
+      k3s_hardening_enabled:
+        type: bool
+        default: true
+        description: Master switch for this section.
+      k3s_disable_swap:
+        type: bool
+        default: true
+        description: Turn swap off, now and at boot.
+      k3s_disable_unused_services:
+        type: bool
+        default: true
+        description: Mask services that break the container network, such as nm-cloud-setup.
+      k3s_sysctl_hardening_enabled:
+        type: bool
+        default: true
+        description: Apply k3s_sysctl_hardening_settings.
+      k3s_sysctl_hardening_settings:
+        type: dict
+        default:
+          net.ipv4.conf.all.accept_redirects: "0"
+          net.ipv4.conf.all.send_redirects: "0"
+          net.ipv4.conf.default.accept_redirects: "0"
+          net.ipv4.conf.default.send_redirects: "0"
+          net.ipv4.conf.all.accept_source_route: "0"
+          net.ipv4.conf.all.log_martians: "1"
+          net.ipv4.tcp_syncookies: "1"
+          net.ipv6.conf.all.accept_redirects: "0"
+          net.ipv6.conf.all.accept_source_route: "0"
+        description: 'Kernel parameters: no redirects, no source routing, SYN cookies, martian logging.'
+      k3s_file_permissions_hardening:
+        type: bool
+        default: true
+        description: Make credentials, keys and the datastore readable by root only.
+      k3s_secrets_encryption_enabled:
+        type: bool
+        default: true
+        description: Encrypt Secrets at rest in etcd.
+      k3s_protect_kernel_defaults:
+        type: bool
+        default: true
+        description: Make the kubelet refuse to start instead of changing kernel parameters.
+      k3s_protect_kernel_sysctls:
+        type: dict
+        default:
+          vm.panic_on_oom: "0"
+          vm.overcommit_memory: "1"
+          kernel.panic: "10"
+          kernel.panic_on_oops: "1"
+        description: The kernel parameters it then needs.
+      k3s_api_audit_enabled:
+        type: bool
+        default: true
+        description: Write an audit log of the API server.
+      k3s_audit_log_max_age:
+        type: int
+        default: 30
+        description: Days to keep an audit log.
+      k3s_audit_log_max_backup:
+        type: int
+        default: 10
+        description: Number of old audit logs to keep.
+      k3s_audit_log_max_size:
+        type: int
+        default: 100
+        description: Size in MB at which the audit log is rotated.
+      k3s_audit_policy_rules:
+        type: list
+        default: []
+        elements: dict
+        description: Rules of the audit policy. Empty uses the rules in vars/main.yml, which never log the contents of
+          a Secret.
+      k3s_pod_security_enabled:
+        type: bool
+        default: true
+        description: Set cluster-wide defaults for Pod Security Admission.
+      k3s_pod_security_enforce:
+        type: str
+        default: baseline
+        choices:
+          - privileged
+          - baseline
+          - restricted
+        description: 'Level that is enforced: privileged, baseline or restricted.'
+      k3s_pod_security_audit:
+        type: str
+        default: restricted
+        choices:
+          - privileged
+          - baseline
+          - restricted
+        description: Level that is written to the audit log.
+      k3s_pod_security_warn:
+        type: str
+        default: restricted
+        choices:
+          - privileged
+          - baseline
+          - restricted
+        description: Level that gives the user a warning.
+      k3s_pod_security_exempt_namespaces:
+        type: list
+        default:
+          - kube-system
+          - kube-node-lease
+          - kube-public
+        elements: str
+        description: Namespaces without these defaults. The one of MetalLB is added.
+      k3s_network_policy_enabled:
+        type: bool
+        default: true
+        description: Manage the NetworkPolicies of k3s_network_policy_namespaces.
+      k3s_network_policy_namespaces:
+        type: list
+        default: []
+        elements: str
+        description: Namespaces that deny all traffic except DNS, the ingress and the API.
+      k3s_network_policy_ingress_namespace:
+        type: str
+        description: 'Namespace of the ingress controller, which may reach those pods. Default: k3s_traefik_namespace.'
+      k3s_network_policy_allow_api_server:
+        type: bool
+        default: true
+        description: Let those pods reach the Kubernetes API.
+      k3s_helm_enabled:
+        type: bool
+        default: true
+        description: Install Helm on the control-plane nodes. The add-ons below need it.
+      k3s_helm_version:
+        type: str
+        default: v4.3.3
+        description: Release of Helm. Empty installs the newest, on every run.
+      k3s_helm_release_url:
+        type: str
+        default: https://get.helm.sh
+        description: Location of the Helm archives and their checksums.
+      k3s_helm_latest_version_url:
+        type: str
+        default: https://get.helm.sh/helm-latest-version
+        description: Location of the number of the newest release.
+      k3s_helm_bin_dir:
+        type: str
+        default: /usr/local/bin
+        description: Directory of the Helm binary.
+      k3s_metallb_enabled:
+        type: bool
+        default: true
+        description: Install MetalLB.
+      k3s_metallb_namespace:
+        type: str
+        default: metallb-system
+        description: Namespace of MetalLB.
+      k3s_metallb_chart_repo_name:
+        type: str
+        default: metallb
+        description: Name of the chart repository on the node.
+      k3s_metallb_chart_repo_url:
+        type: str
+        default: https://metallb.github.io/metallb
+        description: Location of the chart repository.
+      k3s_metallb_chart_ref:
+        type: str
+        default: metallb/metallb
+        description: Chart to install.
+      k3s_metallb_chart_version:
+        type: str
+        default: "0.16.2"
+        description: Version of the chart. Empty installs the newest, on every run.
+      k3s_metallb_mode:
+        type: str
+        default: layer2
+        choices:
+          - layer2
+          - bgp
+        description: layer2 or bgp.
+      k3s_metallb_address_pools:
+        type: list
+        default: []
+        elements: dict
+        description: Addresses to hand out, required with MetalLB.
+      k3s_metallb_bgp_peers:
+        type: list
+        default: []
+        elements: dict
+        description: BGP peers, required with mode bgp.
+      k3s_metallb_frr_enabled:
+        type: bool
+        default: false
+        description: Use FRR for BGP.
+      k3s_metallb_extra_values:
+        type: dict
+        default: {}
+        description: Values merged into the ones this role writes for the chart.
+      k3s_traefik_enabled:
+        type: bool
+        default: true
+        description: Install Traefik.
+      k3s_traefik_namespace:
+        type: str
+        default: traefik
+        description: Namespace of Traefik.
+      k3s_traefik_chart_repo_name:
+        type: str
+        default: traefik
+        description: Name of the chart repository on the node.
+      k3s_traefik_chart_repo_url:
+        type: str
+        default: https://traefik.github.io/charts
+        description: Location of the chart repository.
+      k3s_traefik_chart_ref:
+        type: str
+        default: traefik/traefik
+        description: Chart to install.
+      k3s_traefik_chart_version:
+        type: str
+        default: 43.4.0
+        description: Version of the chart.
+      k3s_traefik_ingress_class:
+        type: str
+        default: traefik
+        description: Name of the IngressClass.
+      k3s_traefik_ingress_class_is_default:
+        type: bool
+        default: true
+        description: Make it the default IngressClass.
+      k3s_traefik_replicas:
+        type: raw
+        default: ""
+        description: Number of replicas. Empty runs one per node that takes workloads, up to k3s_traefik_max_replicas.
+      k3s_traefik_max_replicas:
+        type: int
+        default: 3
+        description: Highest number of replicas when k3s_traefik_replicas is empty.
+      k3s_traefik_pod_anti_affinity:
+        type: bool
+        default: true
+        description: Prefer another node for each replica.
+      k3s_traefik_topology_spread:
+        type: bool
+        default: true
+        description: Spread the replicas evenly over the nodes.
+      k3s_traefik_pdb_min_available:
+        type: int
+        default: 1
+        description: Replicas that stay up during a drain, with more than one replica.
+      k3s_traefik_loadbalancer_ip:
+        type: str
+        default: ""
+        description: Address of the ingress. Empty takes a free one from the pool.
+      k3s_traefik_address_pool:
+        type: str
+        default: ""
+        description: MetalLB pool to take the address from.
+      k3s_traefik_external_traffic_policy:
+        type: str
+        default: Cluster
+        choices:
+          - Cluster
+          - Local
+        description: Cluster or Local.
+      k3s_traefik_http_redirect_enabled:
+        type: bool
+        default: true
+        description: Redirect HTTP to HTTPS.
+      k3s_traefik_tls_min_version:
+        type: str
+        default: VersionTLS12
+        description: Lowest TLS version.
+      k3s_traefik_default_tls_secret:
+        type: str
+        default: ""
+        description: Secret with the default certificate. Empty uses the self-signed one of Traefik.
+      k3s_traefik_dashboard_enabled:
+        type: bool
+        default: false
+        description: Enable the dashboard.
+      k3s_traefik_log_level:
+        type: str
+        default: INFO
+        description: Log level.
+      k3s_traefik_access_log_enabled:
+        type: bool
+        default: false
+        description: Write an access log.
+      k3s_traefik_resources:
+        type: dict
+        default:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 1000m
+            memory: 512Mi
+        description: Resource requests and limits.
+      k3s_traefik_extra_values:
+        type: dict
+        default: {}
+        description: Values merged into the ones this role writes for the chart.
+      k3s_cert_manager_enabled:
+        type: bool
+        default: false
+        description: Install cert-manager.
+      k3s_cert_manager_namespace:
+        type: str
+        default: cert-manager
+        description: Namespace of cert-manager.
+      k3s_cert_manager_chart_repo_name:
+        type: str
+        default: jetstack
+        description: Name of the chart repository on the node.
+      k3s_cert_manager_chart_repo_url:
+        type: str
+        default: https://charts.jetstack.io
+        description: Location of the chart repository.
+      k3s_cert_manager_chart_ref:
+        type: str
+        default: jetstack/cert-manager
+        description: Chart to install.
+      k3s_cert_manager_chart_version:
+        type: str
+        default: v1.22.0
+        description: Version of the chart. Empty installs the newest, on every run.
+      k3s_cert_manager_extra_values:
+        type: dict
+        default: {}
+        description: Values merged into the ones this role writes for the chart.
+      k3s_cert_manager_issuers:
+        type: list
+        default: []
+        elements: dict
+        description: ClusterIssuers to create.
+      k3s_cert_manager_raw_issuers:
+        type: list
+        default: []
+        elements: dict
+        description: Complete manifests, for issuers this role does not have.
+      k3s_cert_manager_acme_servers:
+        type: dict
+        default:
+          production: https://acme-v02.api.letsencrypt.org/directory
+          staging: https://acme-staging-v02.api.letsencrypt.org/directory
+        description: Locations of the ACME servers that acme_server refers to.
+      k3s_storage_enabled:
+        type: bool
+        default: true
+        description: Manage the storage classes.
+      k3s_storage_local_path_enabled:
+        type: bool
+        default: true
+        description: Use the local-path provisioner of K3s as the default class.
+      k3s_storage_local_path:
+        type: str
+        default: /var/lib/rancher/k3s/storage
+        description: Directory for its volumes.
+      k3s_storage_extra_classes:
+        type: list
+        default: []
+        elements: dict
+        description: Extra StorageClasses.
+      k3s_etcd_backup_enabled:
+        type: bool
+        default: true
+        description: Take scheduled snapshots.
+      k3s_etcd_backup_schedule:
+        type: str
+        default: "0 */12 * * *"
+        description: Schedule, in cron format.
+      k3s_etcd_backup_retention:
+        type: int
+        default: 10
+        description: Number of snapshots to keep.
+      k3s_etcd_backup_dir:
+        type: str
+        default: /var/lib/rancher/k3s/server/db/snapshots
+        description: Directory for the snapshots.
+      k3s_upgrade_enabled:
+        type: bool
+        default: false
+        description: Allow an upgrade.
+      k3s_upgrade_drain_enabled:
+        type: bool
+        default: true
+        description: Drain a node before its upgrade.
+      k3s_upgrade_drain_timeout:
+        type: int
+        default: 300
+        description: Seconds a drain may take.
+      k3s_upgrade_snapshot_before:
+        type: bool
+        default: true
+        description: Take an etcd snapshot before the upgrade of a control-plane node.
+      k3s_preflight_enabled:
+        type: bool
+        default: true
+        description: Check the hosts and the inventory first.
+      k3s_preflight_min_cpu:
+        type: int
+        default: 2
+        description: Lowest number of vCPUs.
+      k3s_preflight_min_memory_mb:
+        type: int
+        default: 1536
+        description: Lowest amount of memory, in MB.
+      k3s_preflight_min_disk_free_mb:
+        type: int
+        default: 10240
+        description: Lowest amount of free disk space, in MB.
+      k3s_preflight_disk_path:
+        type: str
+        default: /var
+        description: Mount point to measure that on.
+      k3s_preflight_check_node_connectivity:
+        type: bool
+        default: true
+        description: Check that the nodes can reach each other. Skipped when SSH is limited to k3s_firewall_ssh_sources.
+      k3s_validate_enabled:
+        type: bool
+        default: true
+        description: Check the cluster at the end of the run.
+      k3s_validate_ingress_hosts:
+        type: list
+        default: []
+        elements: dict
+        description: Hostnames to request through the ingress, each with host, and optionally path and status.
+      k3s_download_retries:
+        type: int
+        default: 5
+        description: Attempts for each download.
+      k3s_download_delay:
+        type: int
+        default: 5
+        description: Seconds between those attempts.
+      k3s_wait_timeout:
+        type: int
+        default: 600
+        description: Seconds to wait for a node, a chart or the API server.
+      k3s_debug:
+        type: bool
+        default: false
+        description: Print all nodes, pods, services and ingresses in the report.
+  upgrade:
+    short_description: Upgrade one node of a running K3s cluster
+    options: *options
