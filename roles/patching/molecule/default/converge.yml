@@ -4,6 +4,7 @@
   become: true
   vars:
     patching_reboot: true
+    patching_auto_security: true
   tasks:
     - name: Include patching role
       ansible.builtin.include_role:

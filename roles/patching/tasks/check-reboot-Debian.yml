@@ -1,10 +1,4 @@
 ---
-- name: "DEBIAN | Ensure update-notifier-common is installed"
-  ansible.builtin.apt:
-    name: update-notifier-common
-    state: present
-  become: true
-
 - name: "DEBIAN | Check for reboot-required flag file"
   ansible.builtin.stat:
     path: /var/run/reboot-required

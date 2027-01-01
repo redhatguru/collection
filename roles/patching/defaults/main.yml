@@ -1,4 +1,13 @@
 ---
 # defaults file for patching
+
+# Reboot the host, only when its updates require it.
 patching_reboot: false
 patching_reboot_timeout: 600
+
+# Install only security updates, instead of every available update.
+patching_security: false
+
+# Let the host install security updates by itself every day, between runs of this
+# role. It never reboots by itself.
+patching_auto_security: false

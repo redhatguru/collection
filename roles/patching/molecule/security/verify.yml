@@ -1,0 +1,61 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Look for security updates that are still missing (RedHat)
+      ansible.builtin.dnf:
+        name: "*"
+        state: latest # noqa package-latest
+        security: true
+      check_mode: true
+      register: patching_verify_dnf_security
+      failed_when: patching_verify_dnf_security is changed
+      when: ansible_facts['os_family'] == 'RedHat'
+
+    - name: List the packages that can still be upgraded (Debian)
+      ansible.builtin.command: apt list --upgradable
+      environment:
+        LC_ALL: C.UTF-8
+      register: patching_verify_upgradable
+      changed_when: false
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Assert that none of them is a security update (Debian)
+      ansible.builtin.assert:
+        that: "'-security' not in patching_verify_upgradable.stdout"
+        fail_msg: "{{ patching_verify_upgradable.stdout }}"
+      when: ansible_facts['os_family'] == 'Debian'
+
+    # The boxes are months old, so there are always other updates as well.
+    - name: Look for other updates, which the role has to leave alone (RedHat)
+      ansible.builtin.dnf:
+        name: "*"
+        state: latest # noqa package-latest
+      check_mode: true
+      register: patching_verify_dnf
+      failed_when: patching_verify_dnf is not changed
+      when: ansible_facts['os_family'] == 'RedHat'
+
+    - name: Assert that other updates were left alone (Debian)
+      ansible.builtin.assert:
+        that: "'-updates' in patching_verify_upgradable.stdout"
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Read the settings for automatic updates that apt uses (Debian)
+      ansible.builtin.command: apt-config dump APT::Periodic::Unattended-Upgrade
+      register: patching_verify_periodic
+      changed_when: false
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Assert that automatic updates are off (Debian)
+      ansible.builtin.assert:
+        that: "'\"0\"' in patching_verify_periodic.stdout"
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Check the timer of the automatic updates (RedHat)
+      ansible.builtin.systemd_service:
+        name: dnf-automatic.timer
+      register: patching_verify_timer
+      failed_when: patching_verify_timer.status.UnitFileState != 'disabled'
+      when: ansible_facts['os_family'] == 'RedHat'

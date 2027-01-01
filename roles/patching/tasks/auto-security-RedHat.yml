@@ -1,0 +1,84 @@
+---
+- name: "RHEL | Set up automatic security updates"
+  when: patching_auto_security | bool
+  become: true
+  block:
+    - name: "RHEL | Ensure dnf-automatic is installed"
+      ansible.builtin.dnf:
+        name: dnf-automatic
+        state: present
+      register: patching_dnf_automatic
+
+    - name: "RHEL | Ensure dnf-automatic installs security updates only"
+      ansible.builtin.copy:
+        content: |
+          # Managed by redhatguru.general.patching
+          [commands]
+          upgrade_type = security
+          download_updates = yes
+          apply_updates = yes
+
+          [emitters]
+          emit_via = stdio
+
+          [base]
+          debuglevel = 1
+        dest: "{{ patching_auto_security_dnf_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: "RHEL | Ensure the directory for the settings of the dnf-automatic service exists"
+      ansible.builtin.file:
+        path: "{{ patching_auto_security_dnf_dropin | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    # /etc/dnf/automatic.conf stays as it is, so that switching this off restores it.
+    - name: "RHEL | Ensure the dnf-automatic service uses the settings of this role"
+      ansible.builtin.copy:
+        content: |
+          # Managed by redhatguru.general.patching
+          [Service]
+          ExecStart=
+          ExecStart=/usr/bin/dnf-automatic {{ patching_auto_security_dnf_file }} --timer
+        dest: "{{ patching_auto_security_dnf_dropin }}"
+        owner: root
+        group: root
+        mode: "0644"
+      register: patching_dnf_dropin
+
+    - name: "RHEL | Ensure the timer that runs the automatic updates is active"
+      ansible.builtin.systemd_service:
+        name: dnf-automatic.timer
+        enabled: true
+        state: started
+        daemon_reload: "{{ patching_dnf_dropin is changed }}"
+      when: not (ansible_check_mode and patching_dnf_automatic is changed)
+
+- name: "RHEL | Remove the automatic security updates this role set up"
+  when: not patching_auto_security | bool
+  become: true
+  block:
+    - name: "RHEL | Check whether this role set up automatic updates"
+      ansible.builtin.stat:
+        path: "{{ patching_auto_security_dnf_dropin }}"
+      register: patching_dnf_dropin_file
+
+    - name: "RHEL | Ensure the timer that runs the automatic updates is off"
+      ansible.builtin.systemd_service:
+        name: dnf-automatic.timer
+        enabled: false
+        state: stopped
+      when: patching_dnf_dropin_file.stat.exists
+
+    - name: "RHEL | Ensure the settings this role made for automatic updates are gone"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ patching_auto_security_dnf_file }}"
+        - "{{ patching_auto_security_dnf_dropin }}"
+      notify: "RHEL | Reload systemd"

@@ -1,2 +1,5 @@
 ---
 # vars file for patching
+patching_auto_security_apt_file: /etc/apt/apt.conf.d/52patching-auto-security
+patching_auto_security_dnf_file: /etc/dnf/patching-auto-security.conf
+patching_auto_security_dnf_dropin: /etc/systemd/system/dnf-automatic.service.d/patching.conf

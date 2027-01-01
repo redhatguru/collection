@@ -25,3 +25,73 @@
       ansible.builtin.assert:
         that: not patching_verify_reboot_file.stat.exists
       when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Look for packages that can still be updated (RedHat)
+      ansible.builtin.dnf:
+        name: "*"
+        state: latest # noqa package-latest
+      check_mode: true
+      register: patching_verify_dnf
+      failed_when: patching_verify_dnf is changed
+      when: ansible_facts['os_family'] == 'RedHat'
+
+    - name: Look for packages that can still be upgraded (Debian)
+      ansible.builtin.apt:
+        upgrade: dist
+      check_mode: true
+      register: patching_verify_apt
+      failed_when: patching_verify_apt is changed
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Look up the newest installed kernel (Debian)
+      ansible.builtin.stat:
+        path: /boot/vmlinuz
+      register: patching_verify_kernel
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Assert that the newest installed kernel is running (Debian)
+      ansible.builtin.assert:
+        that: patching_verify_kernel.stat.lnk_source | basename == 'vmlinuz-' ~ ansible_facts['kernel']
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Read the settings for automatic updates that apt uses (Debian)
+      ansible.builtin.command: apt-config dump APT::Periodic::Unattended-Upgrade
+      register: patching_verify_periodic
+      changed_when: false
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Assert that automatic updates are on (Debian)
+      ansible.builtin.assert:
+        that: "'\"1\"' in patching_verify_periodic.stdout"
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Run the automatic update once (RedHat)
+      ansible.builtin.systemd_service:
+        name: dnf-automatic.service
+        state: started
+      changed_when: false
+      when: ansible_facts['os_family'] == 'RedHat'
+
+    - name: Read which settings the automatic update used (RedHat)
+      ansible.builtin.systemd_service:
+        name: dnf-automatic.service
+      register: patching_verify_dnf_automatic
+      when: ansible_facts['os_family'] == 'RedHat'
+
+    - name: Assert that it used the ones of this role, and succeeded (RedHat)
+      ansible.builtin.assert:
+        that:
+          - "'/etc/dnf/patching-auto-security.conf' in patching_verify_dnf_automatic.status.ExecStart"
+          - patching_verify_dnf_automatic.status.Result == 'success'
+      when: ansible_facts['os_family'] == 'RedHat'
+
+    - name: Check the timer of the automatic updates
+      ansible.builtin.systemd_service:
+        name: "{{ 'dnf-automatic.timer' if ansible_facts['os_family'] == 'RedHat' else 'apt-daily-upgrade.timer' }}"
+      register: patching_verify_timer
+
+    - name: Assert that it is active, also after a reboot
+      ansible.builtin.assert:
+        that:
+          - patching_verify_timer.status.ActiveState == 'active'
+          - patching_verify_timer.status.UnitFileState == 'enabled'

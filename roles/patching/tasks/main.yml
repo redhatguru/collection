@@ -2,6 +2,9 @@
 - name: "ALL | Update packages"
   ansible.builtin.include_tasks: "update-{{ ansible_facts['os_family'] }}.yml"
 
+- name: "ALL | Set up or remove automatic security updates"
+  ansible.builtin.include_tasks: "auto-security-{{ ansible_facts['os_family'] }}.yml"
+
 - name: "ALL | Check if a reboot is required"
   ansible.builtin.include_tasks: "check-reboot-{{ ansible_facts['os_family'] }}.yml"
 
@@ -12,4 +15,12 @@
   when:
     - patching_needs_reboot | default(false)
     - patching_reboot | bool
-...
+
+- name: "ALL | Report that a reboot is still required"
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} needs a reboot to finish its updates. Reboot it, or
+      run this role with patching_reboot set to true.
+  when:
+    - patching_needs_reboot | default(false)
+    - not patching_reboot | bool
