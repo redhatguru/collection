@@ -1,7 +1,8 @@
 ---
-- name: "RHEL | Update all packages"
+- name: "RHEL | Ensure all packages, or only those with a security advisory, are up to date"
   ansible.builtin.dnf:
     name: "*"
     state: latest # noqa package-latest
+    security: "{{ patching_security | bool }}"
     update_cache: true
   become: true

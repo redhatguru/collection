@@ -30,3 +30,13 @@
       become: true
       changed_when: false
       when: patching_raw_uname.rc == 0 and patching_raw_uname.stdout | trim == "Linux"
+
+    - name: Gather facts
+      ansible.builtin.setup:
+
+    - name: Ensure update-notifier-common is absent, as on a minimal installation
+      ansible.builtin.apt:
+        name: update-notifier-common
+        state: absent
+      become: true
+      when: ansible_facts['os_family'] == 'Debian'

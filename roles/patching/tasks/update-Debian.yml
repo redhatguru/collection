@@ -5,8 +5,39 @@
   become: true
   changed_when: false
 
+# Before the upgrade: its kernel hook creates /var/run/reboot-required, and only
+# for kernels that are installed after it.
+- name: "DEBIAN | Ensure update-notifier-common is installed before packages are upgraded"
+  ansible.builtin.apt:
+    name: update-notifier-common
+    state: present
+  become: true
+
 - name: "DEBIAN | Upgrade all packages"
   ansible.builtin.apt:
     upgrade: dist
     autoremove: true
   become: true
+  when: not patching_security | bool
+
+- name: "DEBIAN | Ensure unattended-upgrades is installed"
+  ansible.builtin.include_tasks: unattended-upgrades-Debian.yml
+  when: patching_security | bool
+
+# No module limits an upgrade to the security updates. Upgrading in minimal steps,
+# the default, makes this take many times longer. A dry run downloads the packages,
+# but installs none.
+- name: "DEBIAN | Install the security updates"
+  ansible.builtin.command:
+    argv: >-
+      {{ ['unattended-upgrade', '--verbose', '--no-minimal-upgrade-steps']
+         + (['--dry-run'] if ansible_check_mode else []) }}
+  environment:
+    LC_ALL: C.UTF-8
+  become: true
+  register: patching_security_upgrade
+  changed_when: "'No packages found that can be upgraded unattended' not in patching_security_upgrade.stdout"
+  check_mode: false
+  when:
+    - patching_security | bool
+    - not (ansible_check_mode and patching_unattended_upgrades is changed)

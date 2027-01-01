@@ -1,0 +1,11 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    patching_reboot: true
+    patching_security: true
+  tasks:
+    - name: Include patching role
+      ansible.builtin.include_role:
+        name: patching

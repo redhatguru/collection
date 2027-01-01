@@ -1,0 +1,23 @@
+---
+argument_specs:
+  main:
+    short_description: Update packages, and reboot when required and allowed
+    options:
+      patching_reboot:
+        type: bool
+        default: false
+        description: Reboot the host when its updates require it.
+      patching_reboot_timeout:
+        type: int
+        default: 600
+        description: Seconds to wait for the host to come back after a reboot.
+      patching_security:
+        type: bool
+        default: false
+        description: Install only security updates, instead of every available update.
+      patching_auto_security:
+        type: bool
+        default: false
+        description: >-
+          Let the host install security updates by itself every day. When false, the role removes what it set up for
+          this earlier.

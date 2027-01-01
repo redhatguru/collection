@@ -1,12 +1,21 @@
 ---
 # Example playbook for the patching role. Applies to every managed host by
 # design (it's an OS-update role), not a dedicated inventory group.
+#
+# serial: 1 keeps hosts from rebooting together, and stops the run at the first
+# host that fails. It does not wait for a cluster to recover: patch k3s and
+# Elasticsearch nodes in a play of their own, with a health check in post_tasks.
 - name: Patch servers
   hosts: all
+  serial: 1
   become: true
   vars:
     patching_reboot: true
     patching_reboot_timeout: 600
+    # Only security updates, instead of every available update
+    patching_security: false
+    # Let the hosts install security updates by themselves every day
+    patching_auto_security: false
 
   tasks:
     - name: Patching

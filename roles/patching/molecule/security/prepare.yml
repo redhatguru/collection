@@ -1,0 +1,20 @@
+---
+- name: Prepare the machines as in the default scenario
+  ansible.builtin.import_playbook: ../default/prepare.yml
+
+# The role has to take these away again, because converge leaves them out.
+- name: Set up automatic security updates
+  hosts: all
+  become: true
+  tasks:
+    - name: Ensure the package cache is up to date
+      ansible.builtin.apt:
+        update_cache: true
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Include the tasks that set them up
+      ansible.builtin.include_role:
+        name: patching
+        tasks_from: "auto-security-{{ ansible_facts['os_family'] }}.yml"
+      vars:
+        patching_auto_security: true

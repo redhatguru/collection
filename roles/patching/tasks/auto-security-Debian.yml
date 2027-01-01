@@ -1,0 +1,47 @@
+---
+- name: "DEBIAN | Ensure unattended-upgrades is installed"
+  ansible.builtin.include_tasks: unattended-upgrades-Debian.yml
+  when: patching_auto_security | bool
+
+# A file of its own, which apt reads after 20auto-upgrades.
+- name: "DEBIAN | Ensure apt installs security updates every day"
+  ansible.builtin.copy:
+    content: |
+      // Managed by redhatguru.general.patching
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+    dest: "{{ patching_auto_security_apt_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+  become: true
+  when: patching_auto_security | bool
+
+# Server templates often mask these, and then the timers do not start.
+- name: "DEBIAN | Ensure the services behind the automatic updates are not masked"
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    masked: false
+  become: true
+  loop:
+    - apt-daily.service
+    - apt-daily-upgrade.service
+  when: patching_auto_security | bool
+
+- name: "DEBIAN | Ensure the timers that run the automatic updates are active"
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  become: true
+  loop:
+    - apt-daily.timer
+    - apt-daily-upgrade.timer
+  when: patching_auto_security | bool
+
+- name: "DEBIAN | Ensure the settings this role made for automatic updates are gone"
+  ansible.builtin.file:
+    path: "{{ patching_auto_security_apt_file }}"
+    state: absent
+  become: true
+  when: not patching_auto_security | bool

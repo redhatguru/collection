@@ -238,3 +238,18 @@ releases:
         - k3s - Open the SSH port in firewalld before firewalld is started.
         - k3s - Let a dry run succeed when it would install another version of Helm.
         - k3s - Correct the steps for disaster recovery in the README.
+  5.1.0:
+    release_date: '2027-01-01'
+    changes:
+      release_summary: >-
+        The patching role can install only security updates, and let hosts install those by themselves.
+      minor_changes:
+        - patching - Add patching_security, to install only security updates.
+        - patching - Add patching_auto_security, to let a host install security updates every day.
+        - patching - Report when a reboot is required and patching_reboot is false.
+        - patching - Specify every variable in meta/argument_specs.yml, so that a wrong value stops the run before packages are updated.
+        - patching - Update one host at a time in the example playbook.
+      bugfixes:
+        - patching - Notice that a kernel update requires a reboot on an Ubuntu host without update-notifier-common.
+        - patching - Do not reboot a host of the RedHat family because dnf fails.
+        - patching - Report in a dry run whether a host of the RedHat family requires a reboot.
